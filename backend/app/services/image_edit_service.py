@@ -1,0 +1,124 @@
+import base64
+import uuid
+from pathlib import Path
+
+import httpx
+from PIL import Image as PILImage
+
+from app.core.config import settings
+
+
+class CloudflareImageEditService:
+
+    MODEL = "@cf/black-forest-labs/flux-2-klein-4b"
+
+    async def edit_image(
+        self,
+        image_path: str,
+        prompt: str,
+        strength: float = 0.7
+    ):
+        if not settings.CLOUDFLARE_ACCOUNT_ID:
+            raise ValueError("Cloudflare Account ID is missing.")
+
+        if not settings.CLOUDFLARE_API_TOKEN:
+            raise ValueError("Cloudflare API token is missing.")
+
+        if not prompt or len(prompt) > 2048:
+            raise ValueError("Prompt must contain 1 to 2048 characters.")
+
+        input_path = Path(image_path)
+
+        if not input_path.exists():
+            raise FileNotFoundError("Reference image not found.")
+
+        # Prepare the reference image.
+        with PILImage.open(input_path) as image:
+            image = image.convert("RGB")
+            image.thumbnail((511, 511))
+
+            import io
+            buffer = io.BytesIO()
+            image.save(buffer, format="JPEG")
+            image_bytes = buffer.getvalue()
+
+        url = (
+            "https://api.cloudflare.com/client/v4/accounts/"
+            f"{settings.CLOUDFLARE_ACCOUNT_ID}/ai/run/"
+            f"{self.MODEL}"
+        )
+
+        data = {
+            "prompt": prompt,
+            "width": "1024",
+            "height": "1024"
+        }
+
+        files = {
+            "input_image_0": (
+                "reference.jpg",
+                image_bytes,
+                "image/jpeg"
+            )
+        }
+
+        print("\n[Cloudflare] Starting image editing...")
+        print("[Cloudflare] Model:", self.MODEL)
+
+        async with httpx.AsyncClient(timeout=180.0) as client:
+            response = await client.post(
+                url,
+                headers={
+                    "Authorization": (
+                        f"Bearer {settings.CLOUDFLARE_API_TOKEN}"
+                    )
+                },
+                data=data,
+                files=files
+            )
+
+        if response.status_code != 200:
+            raise RuntimeError(
+                f"Cloudflare API error ({response.status_code}): "
+                f"{response.text[:1000]}"
+            )
+
+        result = response.json()
+
+        if not result.get("success"):
+            raise RuntimeError(
+                f"Image editing failed: {result.get('errors')}"
+            )
+
+        image_base64 = result.get("result", {}).get("image")
+
+        if not image_base64:
+            raise RuntimeError("No edited image returned.")
+
+        image_bytes = base64.b64decode(
+            image_base64,
+            validate=True
+        )
+
+        output_dir = Path(settings.GENERATED_DIR)
+        output_dir.mkdir(parents=True, exist_ok=True)
+
+        filename = f"{uuid.uuid4()}.jpg"
+        output_path = output_dir / filename
+
+        output_path.write_bytes(image_bytes)
+
+        with PILImage.open(output_path) as output_image:
+            width, height = output_image.size
+
+        print("[Cloudflare] Edited image saved:", filename)
+
+        return {
+            "filename": filename,
+            "file_path": str(output_path),
+            "width": width,
+            "height": height
+        }
+
+
+image_edit_service = CloudflareImageEditService()
