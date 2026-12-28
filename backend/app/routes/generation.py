@@ -76,7 +76,7 @@ async def generate_image(
             "width": width,
             "height": height,
             "style_modifier": style_modifier,
-            "provider_steps": 4
+            "provider_steps": 4 if request.quality == "standard" else 8
         },
         status="processing"
     )
@@ -114,7 +114,7 @@ async def generate_image(
                 generation_parameters={
                     "batch_size": request.batch_size,
                     "style_modifier": style_modifier,
-                    "provider_steps": 4
+                    "provider_steps": 4 if request.quality == "standard" else 8
                 },
                 generation_history_id=history.id
             )

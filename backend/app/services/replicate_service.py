@@ -1,14 +1,21 @@
 
 import base64
 import uuid
+from io import BytesIO
 from pathlib import Path
 
 import httpx
+from PIL import Image as PILImage, ImageOps
 
 from app.core.config import settings
 
 
 class CloudflareService:
+
+    QUALITY_STEPS = {
+        "standard": 4,
+        "high": 8
+    }
 
     async def generate_images(
         self,
@@ -20,7 +27,6 @@ class CloudflareService:
         seed: int | None = None,
         quality: str = "standard"
     ):
-        # Validate Cloudflare credentials.
         if not settings.CLOUDFLARE_ACCOUNT_ID:
             raise ValueError("Cloudflare Account ID is missing.")
 
@@ -33,7 +39,14 @@ class CloudflareService:
         if batch_size < 1 or batch_size > 4:
             raise ValueError("Batch size must be between 1 and 4.")
 
-        # Build the Cloudflare API endpoint.
+        if quality not in self.QUALITY_STEPS:
+            raise ValueError("Quality must be standard or high.")
+
+        if width <= 0 or height <= 0:
+            raise ValueError("Image dimensions must be positive.")
+
+        steps = self.QUALITY_STEPS[quality]
+
         url = (
             "https://api.cloudflare.com/client/v4/accounts/"
             f"{settings.CLOUDFLARE_ACCOUNT_ID}/ai/run/"
@@ -42,7 +55,7 @@ class CloudflareService:
 
         payload = {
             "prompt": prompt,
-            "steps": 4
+            "steps": steps
         }
 
         output_dir = Path(settings.GENERATED_DIR)
@@ -52,8 +65,9 @@ class CloudflareService:
 
         print(f"\n[Cloudflare] Generating {batch_size} image(s)...")
         print("[Cloudflare] Model:", settings.CLOUDFLARE_MODEL)
+        print("[Cloudflare] Quality:", quality, f"({steps} steps)")
+        print(f"[Cloudflare] Output dimensions: {width}x{height}")
 
-        # Reuse one HTTP client for all requests.
         async with httpx.AsyncClient(timeout=180.0) as client:
 
             for index in range(batch_size):
@@ -100,25 +114,46 @@ class CloudflareService:
                         image_base64,
                         validate=True
                     )
+
+                    with PILImage.open(BytesIO(image_bytes)) as source:
+                        image = source.convert("RGB")
+
+                    image = ImageOps.fit(
+                        image,
+                        (width, height),
+                        method=PILImage.Resampling.LANCZOS,
+                        centering=(0.5, 0.5)
+                    )
+
+                    output_buffer = BytesIO()
+                    image.save(
+                        output_buffer,
+                        format="JPEG",
+                        quality=95,
+                        optimize=True
+                    )
+
+                    processed_bytes = output_buffer.getvalue()
+
                 except Exception as error:
                     raise RuntimeError(
-                        "Could not decode the generated image."
+                        "Could not decode or process the generated image."
                     ) from error
 
                 filename = f"{uuid.uuid4()}.jpg"
                 file_path = output_dir / filename
-
-                file_path.write_bytes(image_bytes)
+                file_path.write_bytes(processed_bytes)
 
                 generated_images.append({
                     "filename": filename,
                     "file_path": str(file_path),
-                    "width": width,
-                    "height": height
+                    "width": image.width,
+                    "height": image.height
                 })
 
                 print(
-                    f"[Cloudflare] Image {index + 1} saved: {filename}"
+                    f"[Cloudflare] Image {index + 1} saved: "
+                    f"{filename} ({image.width}x{image.height})"
                 )
 
         print(

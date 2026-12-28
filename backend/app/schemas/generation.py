@@ -1,5 +1,6 @@
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -9,8 +10,8 @@ class GenerationRequest(BaseModel):
     negative_prompt: str | None = None
 
     style: str = "realistic"
-    aspect_ratio: str = "1:1"
-    quality: str = "standard"
+    aspect_ratio: Literal["1:1", "16:9", "9:16"] = "1:1"
+    quality: Literal["standard", "high"] = "standard"
 
     batch_size: int = Field(default=1, ge=1, le=4)
     seed: int | None = None
