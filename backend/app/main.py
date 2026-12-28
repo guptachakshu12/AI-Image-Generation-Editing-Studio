@@ -14,6 +14,9 @@ from app.routes.image_edit import router as image_edit_router
 from app.routes.inpainting import router as inpainting_router
 from app.routes.background_removal import router as background_removal_router
 from app.routes.prompt_enhancer import router as prompt_enhancer_router
+from app.routes.generation_history import router as generation_history_router
+
+
 
 from fastapi.staticfiles import StaticFiles
 
@@ -56,6 +59,7 @@ app.include_router(image_edit_router)
 app.include_router(inpainting_router)
 app.include_router(background_removal_router)
 app.include_router(prompt_enhancer_router)
+app.include_router(generation_history_router)
 
 
 @app.get("/")
