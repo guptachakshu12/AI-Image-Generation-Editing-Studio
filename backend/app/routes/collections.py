@@ -1,10 +1,12 @@
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.session import get_db
-from app.models import Collection, Image
+from app.models import Collection, Image, User
+from app.core.dependencies import get_current_user
 from app.schemas.collection import (
     CollectionCreate,
     CollectionUpdate
@@ -19,11 +21,13 @@ router = APIRouter(
 @router.post("/")
 async def create_collection(
     request: CollectionCreate,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     collection = Collection(
         name=request.name,
-        description=request.description
+        description=request.description,
+        user_id=current_user.id
     )
 
     db.add(collection)
@@ -44,11 +48,13 @@ async def create_collection(
 
 @router.get("/")
 async def get_collections(
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     result = await db.execute(
         select(Collection)
         .options(selectinload(Collection.images))
+        .where(Collection.user_id == current_user.id)
         .order_by(Collection.created_at.desc())
     )
 
@@ -74,19 +80,20 @@ async def get_collections(
 async def update_collection(
     collection_id: int,
     request: CollectionUpdate,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     result = await db.execute(
-        select(Collection).where(Collection.id == collection_id)
+        select(Collection).where(
+            Collection.id == collection_id,
+            Collection.user_id == current_user.id
+        )
     )
 
     collection = result.scalar_one_or_none()
 
     if collection is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Collection not found"
-        )
+        raise HTTPException(status_code=404, detail="Collection not found")
 
     if request.name is not None:
         collection.name = request.name
@@ -111,19 +118,20 @@ async def update_collection(
 @router.delete("/{collection_id}")
 async def delete_collection(
     collection_id: int,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     result = await db.execute(
-        select(Collection).where(Collection.id == collection_id)
+        select(Collection).where(
+            Collection.id == collection_id,
+            Collection.user_id == current_user.id
+        )
     )
 
     collection = result.scalar_one_or_none()
 
     if collection is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Collection not found"
-        )
+        raise HTTPException(status_code=404, detail="Collection not found")
 
     await db.delete(collection)
     await db.commit()
@@ -134,35 +142,39 @@ async def delete_collection(
         "collection_id": collection_id
     }
 
+
 @router.post("/{collection_id}/images/{image_id}")
 async def add_image_to_collection(
     collection_id: int,
     image_id: int,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     collection_result = await db.execute(
         select(Collection)
         .options(selectinload(Collection.images))
-        .where(Collection.id == collection_id)
-)
+        .where(
+            Collection.id == collection_id,
+            Collection.user_id == current_user.id
+        )
+    )
+
     collection = collection_result.scalar_one_or_none()
 
     if collection is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Collection not found"
-        )
+        raise HTTPException(status_code=404, detail="Collection not found")
 
     image_result = await db.execute(
-        select(Image).where(Image.id == image_id)
+        select(Image).where(
+            Image.id == image_id,
+            Image.user_id == current_user.id
+        )
     )
+
     image = image_result.scalar_one_or_none()
 
     if image is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Image not found"
-        )
+        raise HTTPException(status_code=404, detail="Image not found")
 
     if image not in collection.images:
         collection.images.append(image)
@@ -176,35 +188,39 @@ async def add_image_to_collection(
         "image_id": image_id
     }
 
+
 @router.delete("/{collection_id}/images/{image_id}")
 async def remove_image_from_collection(
     collection_id: int,
     image_id: int,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     result = await db.execute(
         select(Collection)
         .options(selectinload(Collection.images))
-        .where(Collection.id == collection_id)
-)
+        .where(
+            Collection.id == collection_id,
+            Collection.user_id == current_user.id
+        )
+    )
+
     collection = result.scalar_one_or_none()
 
     if collection is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Collection not found"
-        )
+        raise HTTPException(status_code=404, detail="Collection not found")
 
     image_result = await db.execute(
-        select(Image).where(Image.id == image_id)
+        select(Image).where(
+            Image.id == image_id,
+            Image.user_id == current_user.id
+        )
     )
+
     image = image_result.scalar_one_or_none()
 
     if image is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Image not found"
-        )
+        raise HTTPException(status_code=404, detail="Image not found")
 
     if image not in collection.images:
         raise HTTPException(

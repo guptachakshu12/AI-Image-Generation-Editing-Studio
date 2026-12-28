@@ -15,10 +15,9 @@ from app.routes.inpainting import router as inpainting_router
 from app.routes.background_removal import router as background_removal_router
 from app.routes.prompt_enhancer import router as prompt_enhancer_router
 from app.routes.generation_history import router as generation_history_router
+from app.routes.auth import router as auth_router
 
 
-
-from fastapi.staticfiles import StaticFiles
 
 
 @asynccontextmanager
@@ -44,14 +43,6 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-app.mount(
-    "/generated",
-    StaticFiles(directory=settings.GENERATED_DIR),
-    name="generated"
-)
-
-
-
 app.include_router(generation_router)
 app.include_router(gallery_router)
 app.include_router(collections_router)
@@ -60,7 +51,7 @@ app.include_router(inpainting_router)
 app.include_router(background_removal_router)
 app.include_router(prompt_enhancer_router)
 app.include_router(generation_history_router)
-
+app.include_router(auth_router)
 
 @app.get("/")
 async def root():
