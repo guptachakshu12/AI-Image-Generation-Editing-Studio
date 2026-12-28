@@ -46,10 +46,10 @@ async def generate_image(
             detail="Unsupported aspect ratio."
         )
 
-    if request.batch_size != 1:
+    if request.batch_size < 1 or request.batch_size > 4:
         raise HTTPException(
             status_code=400,
-            detail="Currently, Cloudflare integration supports one image per request."
+            detail="Batch size must be between 1 and 4."
         )
 
     width, height = ASPECT_RATIOS[request.aspect_ratio]
@@ -91,7 +91,7 @@ async def generate_image(
             negative_prompt=request.negative_prompt,
             width=width,
             height=height,
-            batch_size=1,
+            batch_size=request.batch_size,
             seed=request.seed,
             quality=request.quality
         )
@@ -107,12 +107,12 @@ async def generate_image(
                 generation_type="text-to-image",
                 style=request.style,
                 aspect_ratio=request.aspect_ratio,
-                width=width,
-                height=height,
+                width=generated_image["width"],
+                height=generated_image["height"],
                 quality=request.quality,
                 seed=request.seed,
                 generation_parameters={
-                    "batch_size": 1,
+                    "batch_size": request.batch_size,
                     "style_modifier": style_modifier,
                     "provider_steps": 4
                 },
@@ -145,10 +145,14 @@ async def generate_image(
     except Exception as error:
         await db.rollback()
 
-        history.status = "failed"
-        history.error_message = str(error)
+        # Reload the history record after rollback.
+        history = await db.get(GenerationHistory, history.id)
 
-        await db.commit()
+        if history is not None:
+            history.status = "failed"
+            history.error_message = str(error)
+            history.completed_at = datetime.now(timezone.utc)
+            await db.commit()
 
         raise HTTPException(
             status_code=502,
