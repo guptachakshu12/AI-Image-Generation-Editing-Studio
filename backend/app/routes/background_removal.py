@@ -6,7 +6,8 @@ from PIL import Image as PILImage, UnidentifiedImageError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.session import get_db
-from app.models import Image
+from app.models import Image, User
+from app.core.dependencies import get_current_user
 from app.services.background_removal_service import (
     background_removal_service
 )
@@ -20,7 +21,8 @@ router = APIRouter(
 @router.post("/remove-background")
 async def remove_background(
     file: UploadFile = File(...),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     allowed_types = ["image/jpeg", "image/png", "image/webp"]
 
@@ -42,7 +44,6 @@ async def remove_background(
         with PILImage.open(BytesIO(image_bytes)) as source:
             source.load()
             width, height = source.size
-            source.verify() if False else None
     except (UnidentifiedImageError, OSError):
         raise HTTPException(400, "Invalid image file.")
 
@@ -56,10 +57,11 @@ async def remove_background(
             file_path=result["file_path"],
             prompt="Background removal",
             provider="rembg",
-            model="u2net",
+            model="BRIA RMBG 2.0",
             generation_type="background-removal",
             width=width,
             height=height,
+            user_id=current_user.id,
             generation_parameters={
                 "output_format": "PNG",
                 "transparent_background": True
@@ -76,7 +78,7 @@ async def remove_background(
             "image": {
                 "id": new_image.id,
                 "filename": new_image.filename,
-                "url": f"/generated/{new_image.filename}",
+                "url": f"/api/gallery/{new_image.id}/file",
                 "generation_type": new_image.generation_type,
                 "width": new_image.width,
                 "height": new_image.height

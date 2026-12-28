@@ -1,3 +1,4 @@
+
 import io
 import uuid
 from pathlib import Path
@@ -15,7 +16,8 @@ from PIL import Image as PILImage
 
 from app.database.session import get_db
 from app.core.config import settings
-from app.models import Image
+from app.models import Image, User
+from app.core.dependencies import get_current_user
 from app.services.image_edit_service import image_edit_service
 
 
@@ -30,7 +32,8 @@ async def edit_image(
     prompt: str = Form(...),
     strength: float = Form(0.7, ge=0.1, le=1.0),
     file: UploadFile = File(...),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     if not prompt.strip() or len(prompt) > 2048:
         raise HTTPException(
@@ -81,6 +84,7 @@ async def edit_image(
             width=edited_image["width"],
             height=edited_image["height"],
             strength=strength,
+            user_id=current_user.id,
             generation_parameters={
                 "reference_image": input_filename,
                 "model": image_edit_service.MODEL
@@ -97,7 +101,7 @@ async def edit_image(
             "image": {
                 "id": image_record.id,
                 "filename": image_record.filename,
-                "url": f"/generated/{image_record.filename}",
+                "url": f"/api/gallery/{image_record.id}/file",
                 "prompt": image_record.prompt,
                 "generation_type": image_record.generation_type,
                 "width": image_record.width,

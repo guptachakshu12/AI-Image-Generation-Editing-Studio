@@ -1,11 +1,13 @@
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 
 from app.schemas.prompt import (
     PromptEnhanceRequest,
     PromptEnhanceResponse
 )
 from app.services.gemini_service import gemini_service
+from app.core.dependencies import get_current_user
+from app.models import User
 
 
 router = APIRouter(
@@ -18,8 +20,10 @@ router = APIRouter(
     "/prompt/enhance",
     response_model=PromptEnhanceResponse
 )
-async def enhance_prompt(request: PromptEnhanceRequest):
-
+async def enhance_prompt(
+    request: PromptEnhanceRequest,
+    current_user: User = Depends(get_current_user)
+):
     try:
         enhanced_prompt = await gemini_service.enhance_prompt(
             prompt=request.prompt,
