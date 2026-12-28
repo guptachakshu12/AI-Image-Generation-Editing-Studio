@@ -25,6 +25,12 @@ class Image(Base):
         index=True
     )
 
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id"),
+        nullable=True,
+        index=True
+    )
+
     filename: Mapped[str] = mapped_column(
         String(255),
         nullable=False
@@ -108,6 +114,11 @@ class Image(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now()
+    )
+
+    user = relationship(
+        "User",
+        back_populates="images"
     )
 
     collections = relationship(

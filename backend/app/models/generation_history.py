@@ -1,4 +1,3 @@
-
 from datetime import datetime
 
 from sqlalchemy import (
@@ -7,6 +6,7 @@ from sqlalchemy import (
     Text,
     DateTime,
     JSON,
+    ForeignKey,
     func
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -20,6 +20,12 @@ class GenerationHistory(Base):
     id: Mapped[int] = mapped_column(
         Integer,
         primary_key=True,
+        index=True
+    )
+
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id"),
+        nullable=True,
         index=True
     )
 
@@ -96,6 +102,11 @@ class GenerationHistory(Base):
     completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True
+    )
+
+    user = relationship(
+        "User",
+        back_populates="generation_history"
     )
 
     images = relationship(
