@@ -34,6 +34,7 @@ python-dotenv==1.2.5
 python-multipart==0.0.37
 referencing==0.37.0
 rembg==2.0.91
+replicate==1.0.7
 requests==2.34.2
 rpds-py==2026.9.1
 scikit-image==0.26.0
