@@ -19,6 +19,8 @@ import {
   getAuthToken,
 } from "@/lib/api";
 
+const STORAGE_KEY = "imageverse_generate_workspace_v1";
+
 const styles = [
   { label: "Realistic", value: "realistic" },
   { label: "Cinematic", value: "cinematic" },
@@ -44,7 +46,26 @@ interface GeneratedImage {
   style: string;
   width: number;
   height: number;
+  sourceUrl: string;
   blobUrl: string;
+}
+
+interface SavedWorkspace {
+  prompt: string;
+  negativePrompt: string;
+  style: string;
+  ratio: "1:1" | "16:9" | "9:16";
+  quality: "standard" | "high";
+  batch: number;
+  showAdvanced: boolean;
+  generatedImages: {
+    id: number;
+    prompt: string;
+    style: string;
+    width: number;
+    height: number;
+    sourceUrl: string;
+  }[];
 }
 
 export default function GeneratePage() {
@@ -57,7 +78,118 @@ export default function GeneratePage() {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [loading, setLoading] = useState(false);
   const [generatedImages, setGeneratedImages] = useState<GeneratedImage[]>([]);
+  const [workspaceReady, setWorkspaceReady] = useState(false);
 
+  // Restore saved workspace and generated image previews.
+  useEffect(() => {
+    let cancelled = false;
+
+    const restoreWorkspace = async () => {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+
+        if (!saved) return;
+
+        const data: SavedWorkspace = JSON.parse(saved);
+
+        setPrompt(data.prompt || "");
+        setNegativePrompt(data.negativePrompt || "");
+        setStyle(data.style || "realistic");
+
+        if (["1:1", "16:9", "9:16"].includes(data.ratio)) {
+          setRatio(data.ratio);
+        }
+
+        setQuality(data.quality === "high" ? "high" : "standard");
+        setBatch([1, 2, 3, 4].includes(data.batch) ? data.batch : 1);
+        setShowAdvanced(Boolean(data.showAdvanced));
+
+        if (data.generatedImages?.length) {
+          const restoredImages = await Promise.allSettled(
+            data.generatedImages.map(async (image) => {
+              const blobUrl = await galleryAPI.getImageBlob(image.sourceUrl);
+
+              return {
+                ...image,
+                blobUrl,
+              };
+            })
+          );
+
+          if (cancelled) {
+            restoredImages.forEach((result) => {
+              if (result.status === "fulfilled") {
+                URL.revokeObjectURL(result.value.blobUrl);
+              }
+            });
+            return;
+          }
+
+          const successfulImages = restoredImages
+            .filter(
+              (result): result is PromiseFulfilledResult<GeneratedImage> =>
+                result.status === "fulfilled"
+            )
+            .map((result) => result.value);
+
+          setGeneratedImages(successfulImages);
+        }
+      } catch (error) {
+        console.error("Unable to restore Create workspace:", error);
+      } finally {
+        if (!cancelled) {
+          setWorkspaceReady(true);
+        }
+      }
+    };
+
+    restoreWorkspace();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Automatically save form values and generated image references.
+  useEffect(() => {
+    if (!workspaceReady) return;
+
+    const workspace: SavedWorkspace = {
+      prompt,
+      negativePrompt,
+      style,
+      ratio,
+      quality,
+      batch,
+      showAdvanced,
+      generatedImages: generatedImages.map((image) => ({
+        id: image.id,
+        prompt: image.prompt,
+        style: image.style,
+        width: image.width,
+        height: image.height,
+        sourceUrl: image.sourceUrl,
+      })),
+    };
+
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(workspace));
+    } catch (error) {
+      console.error("Unable to save Create workspace:", error);
+    }
+  }, [
+    workspaceReady,
+    prompt,
+    negativePrompt,
+    style,
+    ratio,
+    quality,
+    batch,
+    showAdvanced,
+    generatedImages,
+  ]);
+
+  // Release temporary browser image URLs when the page is closed or images change.
   useEffect(() => {
     return () => {
       generatedImages.forEach((image) => {
@@ -114,6 +246,7 @@ export default function GeneratePage() {
             style: image.style,
             width: image.width,
             height: image.height,
+            sourceUrl: image.url,
             blobUrl,
           };
         })
@@ -433,7 +566,7 @@ export default function GeneratePage() {
 
                   <a
                     href={image.blobUrl}
-                    download={`studio-image-${image.id}.jpg`}
+                    download={`studio-image-${image.id}.png`}
                     className="absolute bottom-3 right-3 rounded-lg border border-white/20 bg-black/70 p-2 text-white opacity-0 transition group-hover:opacity-100 focus:opacity-100"
                     title="Download image"
                   >

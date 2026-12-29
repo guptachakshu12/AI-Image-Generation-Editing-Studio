@@ -26,7 +26,7 @@ const tools = [
     title: "Image to Image",
     description: "Transform existing images with AI.",
     icon: ImagePlus,
-    href: "/edit",
+    href: "/image-to-image",
     color: "text-blue-300",
     bg: "bg-blue-400/10",
   },
@@ -45,6 +45,33 @@ const tools = [
     href: "/background-removal",
     color: "text-amber-300",
     bg: "bg-amber-400/10",
+  },
+];
+
+const workspaceLinks = [
+  {
+    title: "My Gallery",
+    subtitle: "Your generated creations",
+    icon: ImageIcon,
+    href: "/gallery",
+  },
+  {
+    title: "Collections",
+    subtitle: "Organise your artwork",
+    icon: Layers3,
+    href: "/collections",
+  },
+  {
+    title: "Generation History",
+    subtitle: "Revisit previous prompts",
+    icon: Clock3,
+    href: "/history",
+  },
+  {
+    title: "Prompt Enhancer",
+    subtitle: "Improve your creative prompts",
+    icon: Zap,
+    href: "/prompt-enhancer",
   },
 ];
 
@@ -99,25 +126,29 @@ export default function DashboardPage() {
 
         <div className="pointer-events-none absolute -bottom-12 -right-8 hidden h-72 w-72 items-center justify-center rounded-full border border-cyan-300/10 md:flex">
           <div className="flex h-56 w-56 items-center justify-center rounded-full border border-cyan-300/20 bg-cyan-400/5 shadow-[0_0_90px_rgba(54,169,255,0.15)]">
-            <Sparkles size={85} strokeWidth={0.7} className="text-cyan-200/70" />
+            <Sparkles
+              size={85}
+              strokeWidth={0.7}
+              className="text-cyan-200/70"
+            />
           </div>
         </div>
       </section>
 
       {/* Quick access */}
       <section>
-        <div className="mb-6 flex items-end justify-between">
-          <div>
-            <p className="mb-2 text-xs font-semibold tracking-[3px] text-cyan-400">
-              CREATIVE WORKSPACE
-            </p>
-            <h2 className="text-2xl font-bold text-white">
-              What would you like to create?
-            </h2>
-            <p className="mt-2 text-sm text-slate-400">
-              Choose a tool and bring your next idea to life.
-            </p>
-          </div>
+        <div className="mb-6">
+          <p className="mb-2 text-xs font-semibold tracking-[3px] text-cyan-400">
+            CREATIVE WORKSPACE
+          </p>
+
+          <h2 className="text-2xl font-bold text-white">
+            What would you like to create?
+          </h2>
+
+          <p className="mt-2 text-sm text-slate-400">
+            Choose a tool and bring your next idea to life.
+          </p>
         </div>
 
         <div className="grid gap-5 sm:grid-cols-2">
@@ -130,7 +161,9 @@ export default function DashboardPage() {
                 key={tool.title}
                 className="glass-panel group flex items-start gap-5 p-6 transition duration-300 hover:-translate-y-1 hover:border-cyan-300/40 hover:bg-[#142940]/80"
               >
-                <div className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl ${tool.bg} ${tool.color}`}>
+                <div
+                  className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl ${tool.bg} ${tool.color}`}
+                >
                   <Icon size={26} />
                 </div>
 
@@ -139,6 +172,7 @@ export default function DashboardPage() {
                     <h3 className="text-lg font-semibold text-white">
                       {tool.title}
                     </h3>
+
                     <ArrowUpRight
                       size={19}
                       className="text-slate-500 transition group-hover:-translate-y-1 group-hover:translate-x-1 group-hover:text-cyan-300"
@@ -161,38 +195,14 @@ export default function DashboardPage() {
           <p className="mb-2 text-xs font-semibold tracking-[3px] text-amber-300">
             YOUR WORKSPACE
           </p>
+
           <h2 className="text-2xl font-bold text-white">
             Everything in one place
           </h2>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            {
-              title: "My Gallery",
-              subtitle: "Your generated creations",
-              icon: ImageIcon,
-              href: "/gallery",
-            },
-            {
-              title: "Collections",
-              subtitle: "Organise your artwork",
-              icon: Layers3,
-              href: "/collections",
-            },
-            {
-              title: "Generation History",
-              subtitle: "Revisit previous prompts",
-              icon: Clock3,
-              href: "/history",
-            },
-            {
-              title: "Prompt Enhancer",
-              subtitle: "Improve your creative prompts",
-              icon: Zap,
-              href: "/generate",
-            },
-          ].map((item) => {
+          {workspaceLinks.map((item) => {
             const Icon = item.icon;
 
             return (
@@ -202,10 +212,12 @@ export default function DashboardPage() {
                 className="glass-panel flex items-center gap-4 p-5 transition hover:border-cyan-300/40"
               >
                 <Icon size={23} className="shrink-0 text-cyan-300" />
+
                 <div>
                   <h3 className="text-sm font-semibold text-white">
                     {item.title}
                   </h3>
+
                   <p className="mt-1 text-xs text-slate-400">
                     {item.subtitle}
                   </p>
