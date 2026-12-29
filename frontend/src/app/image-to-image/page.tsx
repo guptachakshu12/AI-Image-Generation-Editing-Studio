@@ -14,6 +14,10 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { imageEditingAPI, galleryAPI, getAuthToken } from "@/lib/api";
+import {
+  saveToolDraft,
+  loadToolDraft,
+} from "@/lib/tool-drafts";
 
 interface EditedImage {
   id: number;
@@ -24,6 +28,14 @@ interface EditedImage {
   blobUrl: string;
 }
 
+interface SavedPageState {
+  prompt: string;
+  strength: number;
+  result: Omit<EditedImage, "blobUrl"> | null;
+}
+
+const DRAFT_KEY = "image-to-image";
+
 export default function ImageToImagePage() {
   const [file, setFile] = useState<File | null>(null);
   const [inputPreview, setInputPreview] = useState("");
@@ -31,15 +43,117 @@ export default function ImageToImagePage() {
   const [strength, setStrength] = useState(0.7);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<EditedImage | null>(null);
+  const [restoring, setRestoring] = useState(true);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Restore settings, uploaded image and previous result.
+  useEffect(() => {
+    let cancelled = false;
+
+    async function restorePage() {
+      try {
+        const draft = await loadToolDraft(DRAFT_KEY);
+
+        if (!draft || cancelled) return;
+
+        const saved = draft.data as unknown as SavedPageState;
+
+        setPrompt(saved.prompt || "");
+        setStrength(
+          typeof saved.strength === "number"
+            ? saved.strength
+            : 0.7
+        );
+
+        if (draft.file?.blob) {
+          const restoredFile = new File(
+            [draft.file.blob],
+            draft.file.name,
+            {
+              type: draft.file.type,
+              lastModified: draft.file.lastModified,
+            }
+          );
+
+          if (!cancelled) {
+            setFile(restoredFile);
+            setInputPreview(URL.createObjectURL(restoredFile));
+          }
+        }
+
+        if (saved.result) {
+          try {
+            const blobUrl = await galleryAPI.getImageBlob(
+              saved.result.url
+            );
+
+            if (cancelled) {
+              URL.revokeObjectURL(blobUrl);
+              return;
+            }
+
+            setResult({
+              ...saved.result,
+              blobUrl,
+            });
+          } catch (error) {
+            console.error("Could not restore edited result:", error);
+          }
+        }
+      } catch (error) {
+        console.error("Could not restore Image to Image workspace:", error);
+        toast.error("Unable to restore your saved workspace.");
+      } finally {
+        if (!cancelled) {
+          setRestoring(false);
+        }
+      }
+    }
+
+    restorePage();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Save settings, uploaded file and result reference.
+  useEffect(() => {
+    if (restoring) return;
+
+    const savedState: SavedPageState = {
+      prompt,
+      strength,
+      result: result
+        ? {
+            id: result.id,
+            url: result.url,
+            prompt: result.prompt,
+            width: result.width,
+            height: result.height,
+          }
+        : null,
+    };
+
+    saveToolDraft(DRAFT_KEY, savedState as unknown as Record<string, unknown>, file)
+      .catch((error) => {
+        console.error("Could not save Image to Image workspace:", error);
+      });
+  }, [prompt, strength, file, result, restoring]);
+
+  // Clean up temporary image URLs.
   useEffect(() => {
     return () => {
-      if (inputPreview) URL.revokeObjectURL(inputPreview);
-      if (result?.blobUrl) URL.revokeObjectURL(result.blobUrl);
+      if (inputPreview) {
+        URL.revokeObjectURL(inputPreview);
+      }
+
+      if (result?.blobUrl) {
+        URL.revokeObjectURL(result.blobUrl);
+      }
     };
-  }, [inputPreview, result]);
+  }, [inputPreview, result?.blobUrl]);
 
   const handleFile = (selectedFile?: File) => {
     if (!selectedFile) return;
@@ -54,12 +168,19 @@ export default function ImageToImagePage() {
       return;
     }
 
-    if (inputPreview) URL.revokeObjectURL(inputPreview);
-    if (result?.blobUrl) URL.revokeObjectURL(result.blobUrl);
-
     setFile(selectedFile);
     setInputPreview(URL.createObjectURL(selectedFile));
     setResult(null);
+  };
+
+  const handleRemoveFile = () => {
+    setFile(null);
+    setInputPreview("");
+    setResult(null);
+
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
   };
 
   const handleEdit = async () => {
@@ -79,7 +200,6 @@ export default function ImageToImagePage() {
     }
 
     setLoading(true);
-    setResult(null);
 
     try {
       const response = await imageEditingAPI.editImage({
@@ -89,7 +209,6 @@ export default function ImageToImagePage() {
       });
 
       const image = response.data.image;
-
       const blobUrl = await galleryAPI.getImageBlob(image.url);
 
       setResult({
@@ -117,6 +236,17 @@ export default function ImageToImagePage() {
       setLoading(false);
     }
   };
+
+  if (restoring) {
+    return (
+      <div className="flex min-h-[65vh] flex-col items-center justify-center gap-4">
+        <LoaderCircle size={35} className="animate-spin text-cyan-300" />
+        <p className="text-sm text-slate-400">
+          Restoring your workspace...
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-8">
@@ -172,14 +302,10 @@ export default function ImageToImagePage() {
                 alt="Reference image"
                 className="max-h-[420px] w-full object-contain"
               />
+
               <button
                 type="button"
-                onClick={() => {
-                  if (inputPreview) URL.revokeObjectURL(inputPreview);
-                  setFile(null);
-                  setInputPreview("");
-                  setResult(null);
-                }}
+                onClick={handleRemoveFile}
                 className="absolute right-3 top-3 rounded-lg border border-white/20 bg-black/70 p-2 text-white hover:bg-red-500/80"
                 title="Remove image"
               >
@@ -195,9 +321,11 @@ export default function ImageToImagePage() {
               <div className="mb-4 rounded-2xl bg-cyan-400/10 p-4 text-cyan-300">
                 <Upload size={27} />
               </div>
+
               <p className="font-semibold text-white">
                 Click to upload an image
               </p>
+
               <p className="mt-2 text-xs text-slate-400">
                 PNG, JPG or WEBP · Maximum 10 MB
               </p>
@@ -214,6 +342,7 @@ export default function ImageToImagePage() {
                   {(file.size / (1024 * 1024)).toFixed(2)} MB
                 </p>
               </div>
+
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
@@ -228,6 +357,7 @@ export default function ImageToImagePage() {
             <label className="mb-3 block text-sm font-semibold text-white">
               Editing Instructions
             </label>
+
             <textarea
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}
@@ -236,6 +366,7 @@ export default function ImageToImagePage() {
               placeholder="Example: Transform this image into a cinematic scene with warm sunset lighting and realistic details..."
               className="w-full resize-y rounded-xl border border-cyan-400/15 bg-[#071321]/80 px-4 py-3 text-sm text-white outline-none placeholder:text-slate-500 focus:border-cyan-300/60"
             />
+
             <p className="mt-2 text-right text-xs text-slate-500">
               {prompt.length}/2048
             </p>
@@ -247,6 +378,7 @@ export default function ImageToImagePage() {
                 <SlidersHorizontal size={16} className="text-cyan-300" />
                 Editing Strength
               </label>
+
               <span className="text-sm font-semibold text-cyan-300">
                 {strength.toFixed(1)}
               </span>
@@ -266,6 +398,7 @@ export default function ImageToImagePage() {
               <span>Preserve original</span>
               <span>More transformation</span>
             </div>
+
             <p className="mt-3 text-xs leading-5 text-slate-500">
               Strength is sent to the backend and saved with the editing
               metadata. The current image provider may not apply it directly
@@ -301,6 +434,7 @@ export default function ImageToImagePage() {
                 Your transformed image will appear here
               </p>
             </div>
+
             <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[10px] text-slate-400">
               {loading ? "PROCESSING" : result ? "COMPLETED" : "PREVIEW"}
             </span>
@@ -309,9 +443,11 @@ export default function ImageToImagePage() {
           {loading ? (
             <div className="flex min-h-[400px] flex-col items-center justify-center rounded-2xl border border-cyan-300/20 bg-[#071321]/60 p-6 text-center">
               <LoaderCircle size={42} className="animate-spin text-cyan-300" />
+
               <h3 className="mt-5 text-lg font-semibold text-white">
                 Transforming your image...
               </h3>
+
               <p className="mt-2 text-sm text-slate-400">
                 AI is processing your reference image.
               </p>
@@ -343,9 +479,11 @@ export default function ImageToImagePage() {
               <div className="rounded-2xl bg-cyan-400/10 p-5 text-cyan-300">
                 <ImagePlus size={34} />
               </div>
+
               <h3 className="mt-5 font-semibold text-white">
                 Your result will appear here
               </h3>
+
               <p className="mt-2 max-w-xs text-sm leading-6 text-slate-400">
                 Upload a reference image, enter your editing instructions and
                 click Transform Image.

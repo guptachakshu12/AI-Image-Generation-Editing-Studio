@@ -22,6 +22,11 @@ import {
   getApiErrorMessage,
 } from "@/lib/api";
 
+import {
+  saveToolDraft,
+  loadToolDraft,
+} from "@/lib/tool-drafts";
+
 interface ProcessedImage {
   id: number;
   filename: string;
@@ -31,6 +36,12 @@ interface ProcessedImage {
   generation_type: string;
 }
 
+interface SavedBackgroundState {
+  result: ProcessedImage | null;
+}
+
+const DRAFT_KEY = "background-removal";
+
 export default function BackgroundRemovalPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -39,11 +50,107 @@ export default function BackgroundRemovalPage() {
   const [resultPreview, setResultPreview] = useState("");
   const [result, setResult] = useState<ProcessedImage | null>(null);
   const [loading, setLoading] = useState(false);
+  const [restoring, setRestoring] = useState(true);
 
+  // Restore the uploaded image and previously processed result.
+  useEffect(() => {
+    let cancelled = false;
+
+    async function restoreWorkspace() {
+      try {
+        const draft = await loadToolDraft(DRAFT_KEY);
+
+        if (!draft || cancelled) return;
+
+        const saved = draft.data as unknown as SavedBackgroundState;
+
+        if (draft.file?.blob) {
+          const restoredFile = new File(
+            [draft.file.blob],
+            draft.file.name,
+            {
+              type: draft.file.type,
+              lastModified: draft.file.lastModified,
+            }
+          );
+
+          if (!cancelled) {
+            setFile(restoredFile);
+            setOriginalPreview(URL.createObjectURL(restoredFile));
+          }
+        }
+
+        if (saved.result?.url) {
+          try {
+            const blobUrl = await galleryAPI.getImageBlob(
+              saved.result.url
+            );
+
+            if (cancelled) {
+              URL.revokeObjectURL(blobUrl);
+              return;
+            }
+
+            setResult(saved.result);
+            setResultPreview(blobUrl);
+          } catch (error) {
+            console.error(
+              "Could not restore background removal result:",
+              error
+            );
+            toast.error("Could not restore the previous result.");
+          }
+        }
+      } catch (error) {
+        console.error(
+          "Could not restore background removal workspace:",
+          error
+        );
+        toast.error("Unable to restore your saved workspace.");
+      } finally {
+        if (!cancelled) {
+          setRestoring(false);
+        }
+      }
+    }
+
+    restoreWorkspace();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Save the uploaded file and generated result reference.
+  useEffect(() => {
+    if (restoring) return;
+
+    const savedState: SavedBackgroundState = {
+      result,
+    };
+
+    saveToolDraft(
+      DRAFT_KEY,
+      savedState as unknown as Record<string, unknown>,
+      file
+    ).catch((error) => {
+      console.error(
+        "Could not save background removal workspace:",
+        error
+      );
+    });
+  }, [file, result, restoring]);
+
+  // Release temporary preview URLs when they are replaced or the page closes.
   useEffect(() => {
     return () => {
-      if (originalPreview) URL.revokeObjectURL(originalPreview);
-      if (resultPreview) URL.revokeObjectURL(resultPreview);
+      if (originalPreview) {
+        URL.revokeObjectURL(originalPreview);
+      }
+
+      if (resultPreview) {
+        URL.revokeObjectURL(resultPreview);
+      }
     };
   }, [originalPreview, resultPreview]);
 
@@ -61,9 +168,6 @@ export default function BackgroundRemovalPage() {
       toast.error("Image size must be 10 MB or less.");
       return;
     }
-
-    if (originalPreview) URL.revokeObjectURL(originalPreview);
-    if (resultPreview) URL.revokeObjectURL(resultPreview);
 
     setFile(selectedFile);
     setOriginalPreview(URL.createObjectURL(selectedFile));
@@ -112,6 +216,7 @@ export default function BackgroundRemovalPage() {
     const link = document.createElement("a");
     link.href = resultPreview;
     link.download = `background-removed-${result?.id ?? "image"}.png`;
+
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -127,6 +232,20 @@ export default function BackgroundRemovalPage() {
       fileInputRef.current.value = "";
     }
   };
+
+  if (restoring) {
+    return (
+      <div className="flex min-h-[65vh] flex-col items-center justify-center gap-4">
+        <LoaderCircle
+          size={35}
+          className="animate-spin text-cyan-300"
+        />
+        <p className="text-sm text-slate-400">
+          Restoring your background removal workspace...
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 pb-12">
@@ -226,6 +345,13 @@ export default function BackgroundRemovalPage() {
               alt="Original uploaded image"
               className="mx-auto max-h-80 max-w-full rounded-xl object-contain"
             />
+
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              className="mt-3 text-xs font-medium text-cyan-300 hover:text-white"
+            >
+              Change image
+            </button>
           </div>
         )}
 

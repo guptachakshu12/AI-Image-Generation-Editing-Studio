@@ -22,6 +22,24 @@ import {
   getApiErrorMessage,
 } from "@/lib/api";
 
+import {
+  saveToolDraft,
+  loadToolDraft,
+} from "@/lib/tool-drafts";
+
+const DRAFT_KEY = "inpainting";
+
+interface SavedInpaintingState {
+  prompt: string;
+  brushSize: number;
+  tool: "brush" | "eraser";
+  maskData: string;
+  result: {
+    id: number;
+    url: string;
+  } | null;
+}
+
 export default function InpaintingPage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
@@ -34,19 +52,168 @@ export default function InpaintingPage() {
   const [tool, setTool] = useState<"brush" | "eraser">("brush");
   const [loading, setLoading] = useState(false);
   const [resultUrl, setResultUrl] = useState("");
+  const [resultReference, setResultReference] = useState<{
+    id: number;
+    url: string;
+  } | null>(null);
   const [imageLoaded, setImageLoaded] = useState(false);
+  const [restoring, setRestoring] = useState(true);
+  const [maskData, setMaskData] = useState("");
+  const [maskRevision, setMaskRevision] = useState(0);
 
+  // Restore the uploaded image, settings, mask and generated result.
+  useEffect(() => {
+    let cancelled = false;
+
+    async function restoreWorkspace() {
+      try {
+        const draft = await loadToolDraft(DRAFT_KEY);
+
+        if (!draft || cancelled) return;
+
+        const saved = draft.data as unknown as SavedInpaintingState;
+
+        setPrompt(saved.prompt || "");
+        setBrushSize(
+          typeof saved.brushSize === "number"
+            ? saved.brushSize
+            : 30
+        );
+        setTool(saved.tool === "eraser" ? "eraser" : "brush");
+        setMaskData(saved.maskData || "");
+
+        if (draft.file?.blob) {
+          const restoredFile = new File(
+            [draft.file.blob],
+            draft.file.name,
+            {
+              type: draft.file.type,
+              lastModified: draft.file.lastModified,
+            }
+          );
+
+          if (!cancelled) {
+            setFile(restoredFile);
+            setImageSrc(URL.createObjectURL(restoredFile));
+          }
+        }
+
+        if (saved.result?.url) {
+          try {
+            const blobUrl = await galleryAPI.getImageBlob(
+              saved.result.url
+            );
+
+            if (cancelled) {
+              URL.revokeObjectURL(blobUrl);
+              return;
+            }
+
+            setResultReference(saved.result);
+            setResultUrl(blobUrl);
+          } catch (error) {
+            console.error("Could not restore inpainting result:", error);
+          }
+        }
+      } catch (error) {
+        console.error("Could not restore inpainting workspace:", error);
+        toast.error("Unable to restore your saved workspace.");
+      } finally {
+        if (!cancelled) {
+          setRestoring(false);
+        }
+      }
+    }
+
+    restoreWorkspace();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Save settings, uploaded image, canvas mask and result reference.
+  useEffect(() => {
+    if (restoring) return;
+
+    const canvas = canvasRef.current;
+
+    let currentMask = maskData;
+
+    if (canvas && imageLoaded) {
+      try {
+        currentMask = canvas.toDataURL("image/png");
+      } catch (error) {
+        console.error("Could not save inpainting mask:", error);
+      }
+    }
+
+    const savedState: SavedInpaintingState = {
+      prompt,
+      brushSize,
+      tool,
+      maskData: currentMask,
+      result: resultReference,
+    };
+
+    saveToolDraft(
+      DRAFT_KEY,
+      savedState as unknown as Record<string, unknown>,
+      file
+    ).catch((error) => {
+      console.error("Could not save inpainting workspace:", error);
+    });
+  }, [
+    restoring,
+    prompt,
+    brushSize,
+    tool,
+    file,
+    maskRevision,
+    imageLoaded,
+    resultReference,
+    maskData,
+  ]);
+
+  // Release temporary browser URLs when the component unmounts.
   useEffect(() => {
     return () => {
       if (imageSrc) URL.revokeObjectURL(imageSrc);
-    };
-  }, [imageSrc]);
-
-  useEffect(() => {
-    return () => {
       if (resultUrl) URL.revokeObjectURL(resultUrl);
     };
-  }, [resultUrl]);
+  }, [imageSrc, resultUrl]);
+
+  // Restore the painted mask after the uploaded image loads.
+  const restoreCanvasMask = () => {
+    const canvas = canvasRef.current;
+    const image = imageRef.current;
+
+    if (!canvas || !image) return;
+
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+
+    setImageLoaded(true);
+
+    if (maskData) {
+      const maskImage = new Image();
+
+      maskImage.onload = () => {
+        const context = canvas.getContext("2d");
+
+        if (context) {
+          context.clearRect(0, 0, canvas.width, canvas.height);
+          context.drawImage(maskImage, 0, 0, canvas.width, canvas.height);
+        }
+      };
+
+      maskImage.onerror = () => {
+        console.error("Could not restore the saved canvas mask.");
+      };
+
+      maskImage.src = maskData;
+    }
+  };
 
   const handleFile = (selectedFile?: File) => {
     if (!selectedFile) return;
@@ -64,10 +231,15 @@ export default function InpaintingPage() {
     setFile(selectedFile);
     setImageSrc(URL.createObjectURL(selectedFile));
     setImageLoaded(false);
+    setMaskData("");
+    setMaskRevision((value) => value + 1);
     setResultUrl("");
+    setResultReference(null);
   };
 
-  const getCanvasPoint = (event: React.PointerEvent<HTMLCanvasElement>) => {
+  const getCanvasPoint = (
+    event: React.PointerEvent<HTMLCanvasElement>
+  ) => {
     const canvas = canvasRef.current!;
     const rect = canvas.getBoundingClientRect();
 
@@ -77,7 +249,9 @@ export default function InpaintingPage() {
     };
   };
 
-  const startDrawing = (event: React.PointerEvent<HTMLCanvasElement>) => {
+  const startDrawing = (
+    event: React.PointerEvent<HTMLCanvasElement>
+  ) => {
     if (!canvasRef.current) return;
 
     drawingRef.current = true;
@@ -85,6 +259,7 @@ export default function InpaintingPage() {
 
     const canvas = canvasRef.current;
     const context = canvas.getContext("2d");
+
     if (!context) return;
 
     const point = getCanvasPoint(event);
@@ -107,6 +282,7 @@ export default function InpaintingPage() {
     }
 
     context.fill();
+    setMaskRevision((value) => value + 1);
   };
 
   const draw = (event: React.PointerEvent<HTMLCanvasElement>) => {
@@ -114,6 +290,7 @@ export default function InpaintingPage() {
 
     const canvas = canvasRef.current;
     const context = canvas.getContext("2d");
+
     if (!context) return;
 
     const point = getCanvasPoint(event);
@@ -132,10 +309,13 @@ export default function InpaintingPage() {
 
     context.lineTo(point.x, point.y);
     context.stroke();
+
+    setMaskRevision((value) => value + 1);
   };
 
   const stopDrawing = () => {
     drawingRef.current = false;
+
     const context = canvasRef.current?.getContext("2d");
     context?.beginPath();
   };
@@ -146,6 +326,8 @@ export default function InpaintingPage() {
 
     if (canvas && context) {
       context.clearRect(0, 0, canvas.width, canvas.height);
+      setMaskData("");
+      setMaskRevision((value) => value + 1);
       toast.success("Mask cleared.");
     }
   };
@@ -171,7 +353,6 @@ export default function InpaintingPage() {
     try {
       setLoading(true);
 
-      // Convert transparent brush strokes into a black-and-white PNG mask.
       const maskCanvas = document.createElement("canvas");
       maskCanvas.width = canvas.width;
       maskCanvas.height = canvas.height;
@@ -214,6 +395,12 @@ export default function InpaintingPage() {
       );
 
       setResultUrl(imageBlobUrl);
+
+      setResultReference({
+        id: generatedImage.id,
+        url: generatedImage.url,
+      });
+
       toast.success("Image edited successfully!");
     } catch (error) {
       toast.error(
@@ -224,9 +411,19 @@ export default function InpaintingPage() {
     }
   };
 
+  if (restoring) {
+    return (
+      <div className="flex min-h-[65vh] flex-col items-center justify-center gap-4">
+        <LoaderCircle size={35} className="animate-spin text-cyan-300" />
+        <p className="text-sm text-slate-400">
+          Restoring your inpainting workspace...
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-8 pb-10">
-      {/* Page heading */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="mb-2 flex items-center gap-2 text-sm text-cyan-300">
@@ -250,7 +447,6 @@ export default function InpaintingPage() {
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[1fr_340px]">
-        {/* Canvas workspace */}
         <section className="glass-panel min-w-0 p-4 sm:p-6">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -297,17 +493,7 @@ export default function InpaintingPage() {
                   ref={imageRef}
                   src={imageSrc}
                   alt="Original image for inpainting"
-                  onLoad={(event) => {
-                    const img = event.currentTarget;
-                    const canvas = canvasRef.current;
-
-                    if (canvas) {
-                      canvas.width = img.naturalWidth;
-                      canvas.height = img.naturalHeight;
-                    }
-
-                    setImageLoaded(true);
-                  }}
+                  onLoad={restoreCanvasMask}
                   className="block max-h-[560px] max-w-full select-none object-contain"
                   draggable={false}
                 />
@@ -325,7 +511,6 @@ export default function InpaintingPage() {
             </div>
           )}
 
-          {/* Brush toolbar */}
           {imageSrc && (
             <div className="mt-5 flex flex-wrap items-center gap-3 rounded-xl border border-white/10 bg-slate-950/40 p-3">
               <button
@@ -389,7 +574,6 @@ export default function InpaintingPage() {
           </p>
         </section>
 
-        {/* Prompt and settings */}
         <aside className="space-y-5">
           <section className="glass-panel p-5">
             <div className="mb-4 flex items-center gap-2">
@@ -433,7 +617,6 @@ export default function InpaintingPage() {
             </p>
           </section>
 
-          {/* Result preview */}
           <section className="glass-panel p-5">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="font-semibold text-white">Generated Result</h2>
