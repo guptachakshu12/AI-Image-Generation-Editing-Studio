@@ -22,29 +22,36 @@ Explore the interface and see how ImageVerse brings different AI image creation 
 
 <img width="1428" height="883" alt="Screenshot 2026-12-29 183406" src="https://github.com/user-attachments/assets/74a897a7-6756-4a4f-a1a6-dd8674c9e326" />
 
+
 **Dashboard**
 
 <img width="1642" height="902" alt="Screenshot 2026-12-29 183523" src="https://github.com/user-attachments/assets/5a252a3b-719c-4109-a708-9fb9ec041681" />
+
 
 **Image Generation**
 
 <img width="1671" height="912" alt="Screenshot 2026-12-29 183646" src="https://github.com/user-attachments/assets/fe0721c8-284c-4e01-b8e3-4ecc49bdbc73" />
 
+
 **Image-to-Image Editing**
 
 <img width="940" height="920" alt="Screenshot 2026-12-29 124919" src="https://github.com/user-attachments/assets/31284ed8-671f-4a73-b12d-7ebb25a34698" />
+
 
 **AI Inpainting**
 
 <img width="1917" height="962" alt="Screenshot 2026-12-29 151546" src="https://github.com/user-attachments/assets/6be475fc-9a52-47c4-8dd6-885fb6f8faf7" />
 
+
 **Media Gallery**
 
 <img width="1332" height="917" alt="Screenshot 2026-12-29 184039" src="https://github.com/user-attachments/assets/740cd865-0caf-46ff-be3b-c1017de427c2" />
 
+
 **History**
 
 <img width="1468" height="906" alt="Screenshot 2026-12-29 184206" src="https://github.com/user-attachments/assets/28146813-7a53-4318-a08e-1cc195f49c11" />
+
 
 > Replace these screenshot paths with your actual screenshots before publishing the repository.
 
