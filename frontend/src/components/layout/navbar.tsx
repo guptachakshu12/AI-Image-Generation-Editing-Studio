@@ -10,17 +10,12 @@ import {
   Image,
   Layers,
   History,
-  UserRound,
   RefreshCw,
   Scissors,
   Brush,
   ChevronDown,
-  Compass,
-  Settings,
   LogOut,
   Plus,
-  FileText,
-  Palette,
 } from "lucide-react";
 
 import { clearAuthToken } from "@/lib/api";
@@ -38,12 +33,12 @@ const aiTools = [
   },
   {
     label: "Inpainting",
-    href:  "/inpainting",
+    href: "/inpainting",
     icon: Brush,
   },
   {
     label: "Prompt Enhancer",
-    href: null,
+    href: "/prompt-enhancer",
     icon: WandSparkles,
   },
 ];
@@ -51,11 +46,6 @@ const aiTools = [
 const libraryLinks = [
   { label: "Gallery", href: "/gallery", icon: Image },
   { label: "Collections", href: "/collections", icon: Layers },
-];
-
-const exploreLinks = [
-  { label: "Style Presets", href: null, icon: Palette },
-  { label: "Prompt Templates", href: null, icon: FileText },
 ];
 
 function Dropdown({
@@ -68,13 +58,13 @@ function Dropdown({
   icon: React.ElementType;
   items: {
     label: string;
-    href: string | null;
+    href: string;
     icon: React.ElementType;
   }[];
   pathname: string;
 }) {
   const active = items.some(
-    (item) => item.href && pathname.startsWith(item.href)
+    (item) => pathname.startsWith(item.href)
   );
 
   return (
@@ -98,13 +88,15 @@ function Dropdown({
         {items.map((item) => {
           const ItemIcon = item.icon;
 
-          return item.href ? (
+          return (
             <Link
-            key={item.label}
-            href={item.href}
-            onClick={(event) => {
-                event.currentTarget.closest("details")?.removeAttribute("open");
-            }}
+              key={item.label}
+              href={item.href}
+              onClick={(event) => {
+                event.currentTarget
+                  .closest("details")
+                  ?.removeAttribute("open");
+              }}
               className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm transition ${
                 pathname === item.href
                   ? "bg-cyan-400/10 text-amber-200"
@@ -114,19 +106,6 @@ function Dropdown({
               <ItemIcon size={17} />
               {item.label}
             </Link>
-          ) : (
-            <div
-              key={item.label}
-              className="flex cursor-not-allowed items-center justify-between rounded-lg px-3 py-3 text-sm text-slate-500"
-            >
-              <span className="flex items-center gap-3">
-                <ItemIcon size={17} />
-                {item.label}
-              </span>
-              <span className="text-[9px] uppercase tracking-wide text-slate-600">
-                Soon
-              </span>
-            </div>
           );
         })}
       </div>
@@ -151,7 +130,7 @@ export default function Navbar() {
     <header className="relative z-50 px-4 pt-4">
       <nav className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-400/20 bg-[#081525]/85 px-4 py-3 shadow-[0_8px_35px_rgba(0,120,255,0.10)] backdrop-blur-xl sm:px-6">
 
-        {/* Logo */}
+        {/* Brand */}
         <Link
           href="/dashboard"
           className="flex shrink-0 items-center gap-3"
@@ -170,9 +149,10 @@ export default function Navbar() {
           </div>
         </Link>
 
-        {/* Main navigation */}
+        {/* Navigation */}
         <div className="flex flex-1 flex-wrap items-center justify-center gap-1">
 
+          {/* Overview */}
           <Link
             href="/dashboard"
             className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-2.5 text-sm transition ${
@@ -185,6 +165,7 @@ export default function Navbar() {
             Overview
           </Link>
 
+          {/* Create */}
           <Link
             href="/generate"
             className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-2.5 text-sm transition ${
@@ -197,6 +178,7 @@ export default function Navbar() {
             Create
           </Link>
 
+          {/* AI Tools */}
           <Dropdown
             label="AI Tools"
             icon={RefreshCw}
@@ -204,6 +186,7 @@ export default function Navbar() {
             pathname={pathname}
           />
 
+          {/* My Library */}
           <Dropdown
             label="My Library"
             icon={Layers}
@@ -211,6 +194,7 @@ export default function Navbar() {
             pathname={pathname}
           />
 
+          {/* History */}
           <Link
             href="/history"
             className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-2.5 text-sm transition ${
@@ -222,71 +206,32 @@ export default function Navbar() {
             <History size={16} />
             History
           </Link>
-
-          <Dropdown
-            label="Explore"
-            icon={Compass}
-            items={exploreLinks}
-            pathname={pathname}
-          />
-
-          {/* Account dropdown */}
-          <details className="group relative shrink-0">
-            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl border border-cyan-400/20 bg-white/5 px-3 py-2.5 text-sm text-slate-200 transition hover:bg-cyan-400/10 [&::-webkit-details-marker]:hidden">
-              <UserRound size={17} />
-              Account
-              <ChevronDown
-                size={14}
-                className="transition-transform group-open:rotate-180"
-              />
-            </summary>
-
-            <div className="absolute right-0 top-full z-[100] mt-3 w-48 rounded-xl border border-cyan-400/20 bg-[#0b192a] p-2 shadow-xl">
-              <div className="mb-2 border-b border-white/10 px-3 py-2">
-                <p className="text-xs font-semibold text-white">
-                  My Account
-                </p>
-                <p className="mt-1 text-[10px] text-slate-500">
-                  Studio preferences
-                </p>
-              </div>
-
-              <div className="flex cursor-not-allowed items-center gap-3 rounded-lg px-3 py-3 text-sm text-slate-500">
-                <UserRound size={16} />
-                Profile
-                <span className="ml-auto text-[9px]">Soon</span>
-              </div>
-
-              <div className="flex cursor-not-allowed items-center gap-3 rounded-lg px-3 py-3 text-sm text-slate-500">
-                <Settings size={16} />
-                Settings
-                <span className="ml-auto text-[9px]">Soon</span>
-              </div>
-
-              <div className="my-1 border-t border-white/10" />
-
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm text-red-300 transition hover:bg-red-400/10"
-              >
-                <LogOut size={16} />
-                Logout
-              </button>
-            </div>
-          </details>
         </div>
 
-        {/* New creation shortcut */}
-        <Link
-          href="/generate"
-          className="glow-button flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold"
-        >
-          <Plus size={17} />
-          <span className="hidden sm:inline">New Creation</span>
-          <span className="sm:hidden">New</span>
-        </Link>
+        {/* Right Actions */}
+        <div className="flex shrink-0 items-center gap-2">
 
+          {/* New Creation */}
+          <Link
+            href="/generate"
+            className="glow-button flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold"
+          >
+            <Plus size={17} />
+            <span className="hidden sm:inline">New Creation</span>
+            <span className="sm:hidden">New</span>
+          </Link>
+
+          {/* Direct Logout */}
+          <button
+            type="button"
+            onClick={handleLogout}
+            title="Logout"
+            className="flex shrink-0 items-center gap-2 rounded-xl border border-red-400/20 bg-red-400/5 px-3 py-2.5 text-sm text-red-300 transition hover:border-red-400/40 hover:bg-red-400/10 hover:text-red-200"
+          >
+            <LogOut size={17} />
+            <span>Logout</span>
+          </button>
+        </div>
       </nav>
     </header>
   );

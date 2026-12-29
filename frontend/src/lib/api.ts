@@ -1,3 +1,4 @@
+
 import axios from "axios";
 
 const API_URL =
@@ -87,18 +88,69 @@ export const generationAPI = {
     api.post("/api/generate", data),
 };
 
+// Generation history
+export interface HistoryImage {
+  id: number;
+  filename: string;
+  url: string;
+  width: number | null;
+  height: number | null;
+}
+
+export interface GenerationHistoryItem {
+  id: number;
+  prompt: string;
+  negative_prompt: string | null;
+  provider: string | null;
+  model: string | null;
+  generation_type: string | null;
+  style: string | null;
+  aspect_ratio: string | null;
+  quality: string | null;
+  seed: number | null;
+  batch_size: number;
+  status: string;
+  error_message: string | null;
+  parameters: Record<string, unknown> | null;
+  created_at: string;
+  completed_at: string | null;
+  images: HistoryImage[];
+}
+
+export interface GenerationHistoryResponse {
+  success: boolean;
+  total: number;
+  history: GenerationHistoryItem[];
+}
+
+export interface GenerationHistoryDetailResponse {
+  success: boolean;
+  history: GenerationHistoryItem;
+}
+
+export const historyAPI = {
+  getHistory: (params?: {
+    limit?: number;
+    offset?: number;
+  }) =>
+    api.get<GenerationHistoryResponse>("/api/history/", { params }),
+
+  getDetails: (id: number) =>
+    api.get<GenerationHistoryDetailResponse>(`/api/history/${id}`),
+};
+
 // Gallery
 export interface GalleryImage {
   id: number;
   filename: string;
   url: string;
   prompt: string;
-  style: string;
+  style: string | null;
   generation_type: string;
-  aspect_ratio: string;
-  width: number;
-  height: number;
-  provider: string;
+  aspect_ratio: string | null;
+  width: number | null;
+  height: number | null;
+  provider: string | null;
   seed: number | null;
   created_at: string;
 }
@@ -150,6 +202,22 @@ export interface CollectionsResponse {
   collections: Collection[];
 }
 
+export interface CollectionImage extends GalleryImage {}
+
+export interface CollectionDetails {
+  id: number;
+  name: string;
+  description: string | null;
+  image_count: number;
+  created_at: string;
+  images: CollectionImage[];
+}
+
+export interface CollectionDetailsResponse {
+  success: boolean;
+  collection: CollectionDetails;
+}
+
 export interface CollectionResponse {
   success: boolean;
   message: string;
@@ -165,6 +233,10 @@ export const collectionsAPI = {
   // Fetch all collections
   getCollections: () =>
     api.get<CollectionsResponse>("/api/collections/"),
+
+  // Fetch one collection with all its images
+  getCollection: (id: number) =>
+    api.get<CollectionDetailsResponse>(`/api/collections/${id}`),
 
   // Create a new collection
   createCollection: (data: {
