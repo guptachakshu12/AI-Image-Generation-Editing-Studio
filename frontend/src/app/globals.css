@@ -1,0 +1,119 @@
+
+@import "tailwindcss";
+
+:root {
+  --background: #050912;
+  --foreground: #f5f8ff;
+  --surface: rgba(12, 23, 39, 0.78);
+  --surface-light: rgba(24, 43, 65, 0.72);
+  --border: rgba(100, 190, 255, 0.2);
+  --blue: #36a9ff;
+  --cyan: #62e3ff;
+  --gold: #e8bd72;
+  --muted: #9baec2;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+button, input, textarea, select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+.studio-background {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 8% 12%, rgba(0, 133, 255, .25), transparent 38%),
+    radial-gradient(ellipse at 90% 85%, rgba(0, 95, 190, .2), transparent 38%),
+    radial-gradient(ellipse at 75% 10%, rgba(190, 135, 55, .10), transparent 35%),
+    #050912;
+}
+
+.studio-background::before,
+.studio-background::after {
+  content: "";
+  position: absolute;
+  width: 150%;
+  height: 150%;
+  left: -25%;
+  top: -25%;
+  pointer-events: none;
+}
+
+.studio-background::before {
+  background: repeating-conic-gradient(
+    from 0deg at 50% 50%,
+    transparent 0deg,
+    transparent 8deg,
+    rgba(54, 169, 255, .07) 8.2deg,
+    transparent 8.5deg,
+    transparent 18deg
+  );
+  animation: cosmicRotate 90s linear infinite;
+}
+
+.studio-background::after {
+  background:
+    radial-gradient(ellipse at 50% 50%, transparent 20%, #050912 75%),
+    linear-gradient(120deg, transparent 35%, rgba(30, 155, 255, .12), transparent 65%);
+  animation: cosmicPulse 12s ease-in-out infinite alternate;
+}
+
+@keyframes cosmicRotate {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes cosmicPulse {
+  from { opacity: .45; transform: translateX(-2%); }
+  to { opacity: 1; transform: translateX(2%); }
+}
+
+.glass-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-radius: 18px;
+}
+
+.glow-button {
+  background: linear-gradient(110deg, #087bd5, #26b9ed);
+  color: white;
+  border: 1px solid rgba(120, 220, 255, .5);
+  box-shadow: 0 0 24px rgba(36, 160, 255, .2);
+  transition: all .25s ease;
+}
+
+.glow-button:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 0 32px rgba(36, 160, 255, .4);
+}
+
+.gold-text {
+  color: var(--gold);
+}
+
+::selection {
+  background: rgba(54, 169, 255, .35);
+}
