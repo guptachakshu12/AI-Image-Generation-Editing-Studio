@@ -13,13 +13,18 @@ import {
   Sparkles,
   Clock3,
   Layers3,
+  FolderPlus,
+  Plus,
 } from "lucide-react";
 import toast from "react-hot-toast";
+
 import {
   galleryAPI,
-  GalleryImage,
+  collectionsAPI,
   getApiErrorMessage,
 } from "@/lib/api";
+
+import type { GalleryImage, Collection } from "@/lib/api";
 
 type GalleryItem = GalleryImage & {
   previewUrl: string;
@@ -50,10 +55,20 @@ export default function GalleryPage() {
   const [search, setSearch] = useState("");
   const [activeFilter, setActiveFilter] = useState("All");
   const [loading, setLoading] = useState(true);
-  const [selectedImage, setSelectedImage] = useState<GalleryItem | null>(
-    null
-  );
+
+  const [selectedImage, setSelectedImage] =
+    useState<GalleryItem | null>(null);
+
   const [deletingId, setDeletingId] = useState<number | null>(null);
+
+  // Collection management states
+  const [collectionPickerImage, setCollectionPickerImage] =
+    useState<GalleryItem | null>(null);
+
+  const [collections, setCollections] = useState<Collection[]>([]);
+  const [loadingCollections, setLoadingCollections] = useState(false);
+  const [addingToCollection, setAddingToCollection] =
+    useState<number | null>(null);
 
   const loadGallery = useCallback(async () => {
     setLoading(true);
@@ -82,7 +97,9 @@ export default function GalleryPage() {
         items.filter((item): item is GalleryItem => item !== null)
       );
     } catch (error) {
-      toast.error(getApiErrorMessage(error, "Unable to load gallery."));
+      toast.error(
+        getApiErrorMessage(error, "Unable to load gallery.")
+      );
     } finally {
       setLoading(false);
     }
@@ -98,7 +115,9 @@ export default function GalleryPage() {
 
   useEffect(() => {
     return () => {
-      images.forEach((image) => URL.revokeObjectURL(image.previewUrl));
+      images.forEach((image) =>
+        URL.revokeObjectURL(image.previewUrl)
+      );
     };
   }, [images]);
 
@@ -129,6 +148,65 @@ export default function GalleryPage() {
     return true;
   });
 
+  // Open collection selection modal and fetch collections.
+  const openCollectionPicker = async (image: GalleryItem) => {
+    setCollectionPickerImage(image);
+    setLoadingCollections(true);
+    setCollections([]);
+
+    try {
+      const response = await collectionsAPI.getCollections();
+      setCollections(response.data.collections || []);
+    } catch (error) {
+      toast.error(
+        getApiErrorMessage(error, "Unable to load collections.")
+      );
+      setCollectionPickerImage(null);
+    } finally {
+      setLoadingCollections(false);
+    }
+  };
+
+  // Add selected image to a collection.
+  const handleAddToCollection = async (collection: Collection) => {
+    if (!collectionPickerImage) return;
+
+    setAddingToCollection(collection.id);
+
+    try {
+      await collectionsAPI.addImage(
+        collection.id,
+        collectionPickerImage.id
+      );
+
+      toast.success(
+        `Added to "${collection.name}" successfully.`
+      );
+
+      setCollections((previous) =>
+        previous.map((item) =>
+          item.id === collection.id
+            ? {
+                ...item,
+                image_count: item.image_count + 1,
+              }
+            : item
+        )
+      );
+
+      setCollectionPickerImage(null);
+    } catch (error) {
+      toast.error(
+        getApiErrorMessage(
+          error,
+          "Unable to add image to collection."
+        )
+      );
+    } finally {
+      setAddingToCollection(null);
+    }
+  };
+
   const handleDelete = async (image: GalleryItem) => {
     const confirmed = window.confirm(
       "Are you sure you want to delete this image permanently?"
@@ -148,7 +226,9 @@ export default function GalleryPage() {
       toast.success("Image deleted successfully.");
       await loadGallery();
     } catch (error) {
-      toast.error(getApiErrorMessage(error, "Unable to delete image."));
+      toast.error(
+        getApiErrorMessage(error, "Unable to delete image.")
+      );
     } finally {
       setDeletingId(null);
     }
@@ -185,7 +265,10 @@ export default function GalleryPage() {
           disabled={loading}
           className="flex items-center gap-2 rounded-xl border border-cyan-400/20 bg-slate-900/70 px-4 py-2.5 text-sm text-cyan-200 transition hover:bg-cyan-400/10 disabled:opacity-50"
         >
-          <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
+          <RefreshCw
+            size={15}
+            className={loading ? "animate-spin" : ""}
+          />
           Refresh
         </button>
       </section>
@@ -197,7 +280,9 @@ export default function GalleryPage() {
             <ImageIcon size={23} />
           </div>
           <div>
-            <p className="text-2xl font-bold text-white">{images.length}</p>
+            <p className="text-2xl font-bold text-white">
+              {images.length}
+            </p>
             <p className="text-xs text-slate-400">Saved images</p>
           </div>
         </div>
@@ -236,6 +321,7 @@ export default function GalleryPage() {
             size={18}
             className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500"
           />
+
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -343,6 +429,14 @@ export default function GalleryPage() {
                   </a>
 
                   <button
+                    onClick={() => openCollectionPicker(image)}
+                    title="Add to Collection"
+                    className="rounded-xl bg-white/15 p-3 text-white backdrop-blur hover:bg-cyan-400 hover:text-slate-950"
+                  >
+                    <FolderPlus size={19} />
+                  </button>
+
+                  <button
                     onClick={() => handleDelete(image)}
                     disabled={deletingId === image.id}
                     title="Delete image"
@@ -395,7 +489,6 @@ export default function GalleryPage() {
             </div>
 
             <div className="grid gap-6 md:grid-cols-2">
-              {/* Checkerboard transparency preview in modal */}
               <div
                 className="flex items-center justify-center overflow-hidden rounded-xl"
                 style={checkerboardStyle}
@@ -436,7 +529,9 @@ export default function GalleryPage() {
                       key={label}
                       className="rounded-xl border border-white/10 bg-slate-950/40 p-3"
                     >
-                      <p className="text-[11px] text-slate-500">{label}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {label}
+                      </p>
                       <p className="mt-1 break-words text-sm text-white">
                         {value}
                       </p>
@@ -458,6 +553,108 @@ export default function GalleryPage() {
                 </a>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add to Collection modal */}
+      {collectionPickerImage && (
+        <div
+          className="fixed inset-0 z-[110] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => {
+            if (addingToCollection === null) {
+              setCollectionPickerImage(null);
+            }
+          }}
+        >
+          <div
+            className="glass-panel w-full max-w-md p-6"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="mb-5 flex items-center justify-between">
+              <div>
+                <h2 className="text-xl font-bold text-white">
+                  Add to Collection
+                </h2>
+                <p className="mt-1 text-sm text-slate-400">
+                  Choose where to save this image.
+                </p>
+              </div>
+
+              <button
+                onClick={() => setCollectionPickerImage(null)}
+                disabled={addingToCollection !== null}
+                className="rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-50"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {loadingCollections ? (
+              <div className="py-10 text-center text-sm text-slate-400">
+                Loading collections...
+              </div>
+            ) : collections.length === 0 ? (
+              <div className="py-8 text-center">
+                <Layers3
+                  size={32}
+                  className="mx-auto mb-3 text-cyan-300"
+                />
+
+                <p className="font-medium text-white">
+                  No collections available
+                </p>
+
+                <p className="mt-2 text-sm text-slate-400">
+                  Create a collection before adding images.
+                </p>
+
+                <a
+                  href="/collections"
+                  className="glow-button mt-5 inline-flex rounded-xl px-5 py-3 text-sm font-semibold"
+                >
+                  Create Collection
+                </a>
+              </div>
+            ) : (
+              <div className="max-h-80 space-y-2 overflow-y-auto">
+                {collections.map((collection) => (
+                  <button
+                    key={collection.id}
+                    onClick={() => handleAddToCollection(collection)}
+                    disabled={addingToCollection !== null}
+                    className="flex w-full items-center justify-between rounded-xl border border-white/10 bg-slate-950/50 p-4 text-left transition hover:border-cyan-400/40 hover:bg-cyan-400/5 disabled:opacity-50"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="rounded-lg bg-cyan-400/10 p-2 text-cyan-300">
+                        <FolderPlus size={19} />
+                      </div>
+
+                      <div>
+                        <p className="text-sm font-semibold text-white">
+                          {collection.name}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-400">
+                          {collection.image_count} images
+                        </p>
+                      </div>
+                    </div>
+
+                    {addingToCollection === collection.id ? (
+                      <RefreshCw
+                        size={17}
+                        className="animate-spin text-cyan-300"
+                      />
+                    ) : (
+                      <Plus
+                        size={18}
+                        className="text-cyan-300"
+                      />
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

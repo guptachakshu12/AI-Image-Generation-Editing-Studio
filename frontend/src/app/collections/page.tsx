@@ -1,7 +1,7 @@
+
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   FolderHeart,
   Plus,
@@ -14,27 +14,57 @@ import {
   RefreshCw,
   Sparkles,
   FolderOpen,
+  ArrowLeft,
+  Download,
+  ImagePlus,
 } from "lucide-react";
 import toast from "react-hot-toast";
 
 import {
   collectionsAPI,
+  galleryAPI,
   getApiErrorMessage,
 } from "@/lib/api";
 
-import type { Collection } from "@/lib/api";
+import type {
+  Collection,
+  CollectionDetails,
+  CollectionImage,
+} from "@/lib/api";
 
 export default function CollectionsPage() {
   const [collections, setCollections] = useState<Collection[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCollection, setEditingCollection] =
     useState<Collection | null>(null);
+
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+
+  const [selectedCollection, setSelectedCollection] =
+    useState<CollectionDetails | null>(null);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [imageUrls, setImageUrls] = useState<Record<number, string>>({});
+  const [removingImageId, setRemovingImageId] = useState<number | null>(null);
+
+  // Track preview URLs so they are revoked only when no longer needed.
+  const imageUrlsRef = useRef<string[]>([]);
+
+  const revokeImageUrls = useCallback(() => {
+    imageUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    imageUrlsRef.current = [];
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      revokeImageUrls();
+    };
+  }, [revokeImageUrls]);
 
   const loadCollections = useCallback(async () => {
     setLoading(true);
@@ -153,6 +183,159 @@ export default function CollectionsPage() {
     }
   };
 
+  // Load collection details and authenticated image previews.
+  const openCollection = async (collection: Collection) => {
+    revokeImageUrls();
+    setImageUrls({});
+    setDetailsLoading(true);
+    setSelectedCollection(null);
+
+    try {
+      const response = await collectionsAPI.getCollection(collection.id);
+      const details = response.data.collection;
+
+      setSelectedCollection(details);
+
+      const images: CollectionImage[] = details.images || [];
+
+      const previewResults = await Promise.all(
+        images.map(async (image) => {
+          try {
+            // getImageBlob already returns an object URL string.
+            const previewUrl = await galleryAPI.getImageBlob(image.url);
+
+            if (typeof previewUrl !== "string") {
+              throw new Error("Invalid image preview URL returned.");
+            }
+
+            return {
+              id: image.id,
+              url: previewUrl,
+            };
+          } catch (error) {
+            console.error(
+              `Unable to load collection image ${image.id}:`,
+              error
+            );
+
+            return null;
+          }
+        })
+      );
+
+      const previews: Record<number, string> = {};
+
+      previewResults.forEach((result) => {
+        if (result) {
+          previews[result.id] = result.url;
+          imageUrlsRef.current.push(result.url);
+        }
+      });
+
+      setImageUrls(previews);
+
+      if (images.length > 0 && Object.keys(previews).length === 0) {
+        toast.error("Unable to load the collection images. Please try again.");
+      }
+    } catch (error) {
+      toast.error(
+        getApiErrorMessage(error, "Unable to open this collection.")
+      );
+    } finally {
+      setDetailsLoading(false);
+    }
+  };
+
+  const closeCollection = () => {
+    revokeImageUrls();
+    setSelectedCollection(null);
+    setImageUrls({});
+    setRemovingImageId(null);
+  };
+
+  // Remove an image from the collection, not from the gallery.
+  const handleRemoveImage = async (image: CollectionImage) => {
+    if (!selectedCollection) return;
+
+    const confirmed = window.confirm(
+      "Remove this image from the collection? The original image will remain in your gallery."
+    );
+
+    if (!confirmed) return;
+
+    setRemovingImageId(image.id);
+
+    try {
+      await collectionsAPI.removeImage(
+        selectedCollection.id,
+        image.id
+      );
+
+      setSelectedCollection((previous) => {
+        if (!previous) return previous;
+
+        return {
+          ...previous,
+          images: previous.images.filter(
+            (item) => item.id !== image.id
+          ),
+          image_count: Math.max(0, previous.image_count - 1),
+        };
+      });
+
+      setCollections((previous) =>
+        previous.map((item) =>
+          item.id === selectedCollection.id
+            ? {
+                ...item,
+                image_count: Math.max(0, item.image_count - 1),
+              }
+            : item
+        )
+      );
+
+      const previewUrl = imageUrls[image.id];
+
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+        imageUrlsRef.current = imageUrlsRef.current.filter(
+          (url) => url !== previewUrl
+        );
+      }
+
+      setImageUrls((previous) => {
+        const updated = { ...previous };
+        delete updated[image.id];
+        return updated;
+      });
+
+      toast.success("Image removed from collection.");
+    } catch (error) {
+      toast.error(
+        getApiErrorMessage(error, "Unable to remove image.")
+      );
+    } finally {
+      setRemovingImageId(null);
+    }
+  };
+
+  const downloadImage = (image: CollectionImage) => {
+    const previewUrl = imageUrls[image.id];
+
+    if (!previewUrl) {
+      toast.error("Image preview is not available yet.");
+      return;
+    }
+
+    const link = document.createElement("a");
+    link.href = previewUrl;
+    link.download = image.filename || `image-${image.id}.png`;
+
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
+
   const filteredCollections = collections.filter((collection) => {
     const query = search.toLowerCase();
 
@@ -168,6 +351,187 @@ export default function CollectionsPage() {
       month: "short",
       year: "numeric",
     });
+
+  // Collection detail view.
+  if (selectedCollection || detailsLoading) {
+    return (
+      <div className="mx-auto max-w-7xl space-y-8 pb-12">
+        <button
+          onClick={closeCollection}
+          className="flex items-center gap-2 rounded-xl border border-white/10 bg-slate-900/60 px-4 py-2.5 text-sm text-slate-300 transition hover:border-cyan-400/30 hover:text-cyan-300"
+        >
+          <ArrowLeft size={17} />
+          Back to Collections
+        </button>
+
+        {detailsLoading ? (
+          <div className="grid min-h-72 place-items-center">
+            <div className="flex items-center gap-3 text-cyan-300">
+              <RefreshCw size={22} className="animate-spin" />
+              <span className="text-sm">Loading collection...</span>
+            </div>
+          </div>
+        ) : selectedCollection ? (
+          <>
+            <section className="glass-panel relative overflow-hidden p-6 sm:p-8">
+              <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-cyan-400/10 blur-3xl" />
+
+              <div className="relative">
+                <div className="mb-4 flex items-center gap-3">
+                  <div className="rounded-2xl border border-cyan-400/20 bg-cyan-400/10 p-3 text-cyan-300">
+                    <FolderHeart size={27} />
+                  </div>
+
+                  <span className="text-xs font-semibold tracking-wider text-cyan-300">
+                    COLLECTION DETAILS
+                  </span>
+                </div>
+
+                <h1 className="break-words text-3xl font-bold text-white sm:text-4xl">
+                  {selectedCollection.name}
+                </h1>
+
+                <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-400">
+                  {selectedCollection.description ||
+                    "No description added."}
+                </p>
+
+                <div className="mt-6 flex flex-wrap items-center gap-5 text-sm text-slate-400">
+                  <span className="flex items-center gap-2">
+                    <ImageIcon size={16} className="text-cyan-300" />
+                    {selectedCollection.image_count}{" "}
+                    {selectedCollection.image_count === 1
+                      ? "image"
+                      : "images"}
+                  </span>
+
+                  <span className="flex items-center gap-2">
+                    <CalendarDays size={16} />
+                    Created {formatDate(selectedCollection.created_at)}
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            <section className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-xl font-bold text-white">
+                    Saved Images
+                  </h2>
+                  <p className="mt-1 text-sm text-slate-400">
+                    Images organized in this collection.
+                  </p>
+                </div>
+
+                <span className="rounded-lg border border-cyan-400/20 bg-cyan-400/10 px-3 py-2 text-xs text-cyan-200">
+                  {selectedCollection.images?.length || 0} images
+                </span>
+              </div>
+
+              {!selectedCollection.images ||
+              selectedCollection.images.length === 0 ? (
+                <div className="glass-panel flex min-h-72 flex-col items-center justify-center px-6 text-center">
+                  <div className="mb-4 rounded-2xl bg-cyan-400/10 p-5 text-cyan-300">
+                    <ImagePlus size={36} />
+                  </div>
+
+                  <h3 className="text-lg font-semibold text-white">
+                    This collection is empty
+                  </h3>
+
+                  <p className="mt-2 max-w-md text-sm leading-6 text-slate-400">
+                    Add images from your gallery using the Add to
+                    Collection option.
+                  </p>
+
+                  <a
+                    href="/gallery"
+                    className="glow-button mt-5 inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold"
+                  >
+                    <ImageIcon size={17} />
+                    Open Gallery
+                  </a>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                  {selectedCollection.images.map((image) => (
+                    <article
+                      key={image.id}
+                      className="glass-panel group overflow-hidden transition hover:-translate-y-1 hover:border-cyan-400/30"
+                    >
+                      <div className="relative aspect-square overflow-hidden bg-slate-950/70">
+                        {imageUrls[image.id] ? (
+                          <img
+                            src={imageUrls[image.id]}
+                            alt={image.prompt || image.filename}
+                            className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                          />
+                        ) : (
+                          <div className="grid h-full place-items-center">
+                            <RefreshCw
+                              size={22}
+                              className="animate-spin text-cyan-300"
+                            />
+                          </div>
+                        )}
+
+                        <div className="absolute inset-x-0 bottom-0 flex justify-end gap-2 bg-gradient-to-t from-black/80 to-transparent p-3 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100">
+                          <button
+                            onClick={() => downloadImage(image)}
+                            disabled={!imageUrls[image.id]}
+                            title="Download image"
+                            className="rounded-lg border border-white/20 bg-slate-950/80 p-2.5 text-white transition hover:bg-cyan-500 disabled:opacity-40"
+                          >
+                            <Download size={16} />
+                          </button>
+
+                          <button
+                            onClick={() => handleRemoveImage(image)}
+                            disabled={removingImageId === image.id}
+                            title="Remove from collection"
+                            className="rounded-lg border border-red-400/30 bg-slate-950/80 p-2.5 text-red-300 transition hover:bg-red-500/20 disabled:opacity-40"
+                          >
+                            {removingImageId === image.id ? (
+                              <RefreshCw
+                                size={16}
+                                className="animate-spin"
+                              />
+                            ) : (
+                              <Trash2 size={16} />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2 p-4">
+                        <p className="line-clamp-2 text-sm leading-5 text-slate-200">
+                          {image.prompt || "Untitled image"}
+                        </p>
+
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                          <span className="truncate">
+                            {image.generation_type?.replaceAll("_", " ") ||
+                              "AI image"}
+                          </span>
+
+                          <span className="shrink-0">
+                            {image.width && image.height
+                              ? `${image.width} × ${image.height}`
+                              : ""}
+                          </span>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+          </>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-7xl space-y-8 pb-12">
@@ -223,9 +587,7 @@ export default function CollectionsPage() {
             <p className="text-2xl font-bold text-white">
               {collections.length}
             </p>
-            <p className="text-xs text-slate-400">
-              Total collections
-            </p>
+            <p className="text-xs text-slate-400">Total collections</p>
           </div>
         </div>
 
@@ -237,14 +599,11 @@ export default function CollectionsPage() {
           <div>
             <p className="text-2xl font-bold text-white">
               {collections.reduce(
-                (total, collection) =>
-                  total + collection.image_count,
+                (total, collection) => total + collection.image_count,
                 0
               )}
             </p>
-            <p className="text-xs text-slate-400">
-              Images organized
-            </p>
+            <p className="text-xs text-slate-400">Images organized</p>
           </div>
         </div>
       </section>
@@ -319,9 +678,13 @@ export default function CollectionsPage() {
 
               <div className="relative">
                 <div className="mb-5 flex items-start justify-between">
-                  <div className="rounded-2xl border border-cyan-400/15 bg-cyan-400/10 p-4 text-cyan-300">
+                  <button
+                    onClick={() => openCollection(collection)}
+                    title="Open collection"
+                    className="rounded-2xl border border-cyan-400/15 bg-cyan-400/10 p-4 text-cyan-300 transition hover:bg-cyan-400/20"
+                  >
                     <FolderHeart size={27} />
-                  </div>
+                  </button>
 
                   <div className="flex gap-2">
                     <button
@@ -350,13 +713,18 @@ export default function CollectionsPage() {
                   </div>
                 </div>
 
-                <h2 className="break-words text-xl font-semibold text-white">
-                  {collection.name}
-                </h2>
+                <button
+                  onClick={() => openCollection(collection)}
+                  className="block w-full text-left"
+                >
+                  <h2 className="break-words text-xl font-semibold text-white transition group-hover:text-cyan-200">
+                    {collection.name}
+                  </h2>
 
-                <p className="mt-2 min-h-10 text-sm leading-6 text-slate-400">
-                  {collection.description || "No description added."}
-                </p>
+                  <p className="mt-2 min-h-10 text-sm leading-6 text-slate-400">
+                    {collection.description || "No description added."}
+                  </p>
+                </button>
 
                 <div className="mt-5 flex items-center justify-between border-t border-white/10 pt-4">
                   <span className="flex items-center gap-2 text-xs text-slate-400">
@@ -370,6 +738,14 @@ export default function CollectionsPage() {
                     {formatDate(collection.created_at)}
                   </span>
                 </div>
+
+                <button
+                  onClick={() => openCollection(collection)}
+                  className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-cyan-400/20 bg-cyan-400/[0.06] py-2.5 text-sm font-medium text-cyan-200 transition hover:bg-cyan-400/15"
+                >
+                  <FolderOpen size={16} />
+                  Open Collection
+                </button>
               </div>
             </article>
           ))}
