@@ -76,6 +76,65 @@ async def get_collections(
     }
 
 
+# Get one collection with all its images.
+@router.get("/{collection_id}")
+async def get_collection_details(
+    collection_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    result = await db.execute(
+        select(Collection)
+        .options(selectinload(Collection.images))
+        .where(
+            Collection.id == collection_id,
+            Collection.user_id == current_user.id
+        )
+    )
+
+    collection = result.scalar_one_or_none()
+
+    if collection is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Collection not found"
+        )
+
+    images = sorted(
+        collection.images,
+        key=lambda image: image.created_at,
+        reverse=True
+    )
+
+    return {
+        "success": True,
+        "collection": {
+            "id": collection.id,
+            "name": collection.name,
+            "description": collection.description,
+            "image_count": len(images),
+            "created_at": collection.created_at,
+            "images": [
+                {
+                    "id": image.id,
+                    "filename": image.filename,
+                    "url": f"/api/gallery/{image.id}/file",
+                    "prompt": image.prompt,
+                    "style": image.style,
+                    "generation_type": image.generation_type,
+                    "aspect_ratio": image.aspect_ratio,
+                    "width": image.width,
+                    "height": image.height,
+                    "provider": image.provider,
+                    "seed": image.seed,
+                    "created_at": image.created_at
+                }
+                for image in images
+            ]
+        }
+    }
+
+
 @router.put("/{collection_id}")
 async def update_collection(
     collection_id: int,
@@ -93,7 +152,10 @@ async def update_collection(
     collection = result.scalar_one_or_none()
 
     if collection is None:
-        raise HTTPException(status_code=404, detail="Collection not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Collection not found"
+        )
 
     if request.name is not None:
         collection.name = request.name
@@ -131,7 +193,10 @@ async def delete_collection(
     collection = result.scalar_one_or_none()
 
     if collection is None:
-        raise HTTPException(status_code=404, detail="Collection not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Collection not found"
+        )
 
     await db.delete(collection)
     await db.commit()
@@ -162,7 +227,10 @@ async def add_image_to_collection(
     collection = collection_result.scalar_one_or_none()
 
     if collection is None:
-        raise HTTPException(status_code=404, detail="Collection not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Collection not found"
+        )
 
     image_result = await db.execute(
         select(Image).where(
@@ -174,7 +242,10 @@ async def add_image_to_collection(
     image = image_result.scalar_one_or_none()
 
     if image is None:
-        raise HTTPException(status_code=404, detail="Image not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Image not found"
+        )
 
     if image not in collection.images:
         collection.images.append(image)
@@ -208,7 +279,10 @@ async def remove_image_from_collection(
     collection = result.scalar_one_or_none()
 
     if collection is None:
-        raise HTTPException(status_code=404, detail="Collection not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Collection not found"
+        )
 
     image_result = await db.execute(
         select(Image).where(
@@ -220,7 +294,10 @@ async def remove_image_from_collection(
     image = image_result.scalar_one_or_none()
 
     if image is None:
-        raise HTTPException(status_code=404, detail="Image not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Image not found"
+        )
 
     if image not in collection.images:
         raise HTTPException(
