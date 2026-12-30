@@ -19,6 +19,7 @@ import {
   inpaintingAPI,
   galleryAPI,
   getAuthToken,
+  getAuthUserId,
   getApiErrorMessage,
 } from "@/lib/api";
 
@@ -60,25 +61,34 @@ export default function InpaintingPage() {
   const [restoring, setRestoring] = useState(true);
   const [maskData, setMaskData] = useState("");
   const [maskRevision, setMaskRevision] = useState(0);
+  const [userId, setUserId] = useState<string | null>(null);
 
-  // Restore the uploaded image, settings, mask and generated result.
+  // Restore only the currently logged-in user's workspace.
   useEffect(() => {
     let cancelled = false;
 
     async function restoreWorkspace() {
       try {
-        const draft = await loadToolDraft(DRAFT_KEY);
+        const currentUserId = getAuthUserId();
+
+        if (!currentUserId) return;
+
+        setUserId(currentUserId);
+
+        const draft = await loadToolDraft(currentUserId, DRAFT_KEY);
 
         if (!draft || cancelled) return;
 
         const saved = draft.data as unknown as SavedInpaintingState;
 
         setPrompt(saved.prompt || "");
+
         setBrushSize(
           typeof saved.brushSize === "number"
             ? saved.brushSize
             : 30
         );
+
         setTool(saved.tool === "eraser" ? "eraser" : "brush");
         setMaskData(saved.maskData || "");
 
@@ -132,9 +142,9 @@ export default function InpaintingPage() {
     };
   }, []);
 
-  // Save settings, uploaded image, canvas mask and result reference.
+  // Save the workspace under the currently logged-in user's ID.
   useEffect(() => {
-    if (restoring) return;
+    if (restoring || !userId) return;
 
     const canvas = canvasRef.current;
 
@@ -157,6 +167,7 @@ export default function InpaintingPage() {
     };
 
     saveToolDraft(
+      userId,
       DRAFT_KEY,
       savedState as unknown as Record<string, unknown>,
       file
@@ -165,6 +176,7 @@ export default function InpaintingPage() {
     });
   }, [
     restoring,
+    userId,
     prompt,
     brushSize,
     tool,
@@ -218,7 +230,11 @@ export default function InpaintingPage() {
   const handleFile = (selectedFile?: File) => {
     if (!selectedFile) return;
 
-    if (!["image/jpeg", "image/png", "image/webp"].includes(selectedFile.type)) {
+    if (
+      !["image/jpeg", "image/png", "image/webp"].includes(
+        selectedFile.type
+      )
+    ) {
       toast.error("Please upload a JPG, PNG, or WebP image.");
       return;
     }

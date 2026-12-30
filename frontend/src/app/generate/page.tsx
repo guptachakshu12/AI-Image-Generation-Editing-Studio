@@ -1,7 +1,8 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   Sparkles,
   WandSparkles,
@@ -11,12 +12,14 @@ import {
   Image as ImageIcon,
   Download,
   LoaderCircle,
+  RefreshCw,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
   generationAPI,
   galleryAPI,
   getAuthToken,
+  getAuthUserId,
 } from "@/lib/api";
 
 const STORAGE_KEY = "imageverse_generate_workspace_v1";
@@ -68,7 +71,21 @@ interface SavedWorkspace {
   }[];
 }
 
-export default function GeneratePage() {
+const createEmptyWorkspace = (): SavedWorkspace => ({
+  prompt: "",
+  negativePrompt: "",
+  style: "realistic",
+  ratio: "1:1",
+  quality: "standard",
+  batch: 1,
+  showAdvanced: false,
+  generatedImages: [],
+});
+
+function GeneratePageContent() {
+  const searchParams = useSearchParams();
+  const newCreationToken = searchParams.get("new");
+
   const [prompt, setPrompt] = useState("");
   const [negativePrompt, setNegativePrompt] = useState("");
   const [style, setStyle] = useState("realistic");
@@ -79,16 +96,76 @@ export default function GeneratePage() {
   const [loading, setLoading] = useState(false);
   const [generatedImages, setGeneratedImages] = useState<GeneratedImage[]>([]);
   const [workspaceReady, setWorkspaceReady] = useState(false);
+  const [userId, setUserId] = useState<string | null>(null);
 
-  // Restore saved workspace and generated image previews.
+  // Restore the current user's workspace or start a fresh creation.
   useEffect(() => {
     let cancelled = false;
 
     const restoreWorkspace = async () => {
       try {
-        const saved = localStorage.getItem(STORAGE_KEY);
+        const currentUserId = getAuthUserId();
 
-        if (!saved) return;
+        if (!currentUserId) {
+          return;
+        }
+
+        setUserId(currentUserId);
+
+        const storageKey = `${STORAGE_KEY}_user_${currentUserId}`;
+
+        // New Creation should never restore the previous workspace.
+        if (newCreationToken) {
+          const saved = localStorage.getItem(storageKey);
+
+          if (saved) {
+            try {
+              const previousWorkspace: SavedWorkspace = JSON.parse(saved);
+
+              const hasPreviousWork =
+                Boolean(previousWorkspace.prompt) ||
+                Boolean(previousWorkspace.negativePrompt) ||
+                (previousWorkspace.generatedImages?.length ?? 0) > 0;
+
+              if (hasPreviousWork) {
+                localStorage.setItem(
+                  `${STORAGE_KEY}_previous_user_${currentUserId}`,
+                  saved
+                );
+              }
+            } catch (error) {
+              console.error("Unable to preserve previous workspace:", error);
+            }
+          }
+
+          const emptyWorkspace = createEmptyWorkspace();
+
+          setPrompt(emptyWorkspace.prompt);
+          setNegativePrompt(emptyWorkspace.negativePrompt);
+          setStyle(emptyWorkspace.style);
+          setRatio(emptyWorkspace.ratio);
+          setQuality(emptyWorkspace.quality);
+          setBatch(emptyWorkspace.batch);
+          setShowAdvanced(emptyWorkspace.showAdvanced);
+          setGeneratedImages([]);
+
+          // Replace the active saved workspace with an empty one.
+          localStorage.setItem(
+            storageKey,
+            JSON.stringify(emptyWorkspace)
+          );
+
+          setWorkspaceReady(true);
+          return;
+        }
+
+        // Normal Create navigation restores the existing workspace.
+        const saved = localStorage.getItem(storageKey);
+
+        if (!saved) {
+          setWorkspaceReady(true);
+          return;
+        }
 
         const data: SavedWorkspace = JSON.parse(saved);
 
@@ -122,6 +199,7 @@ export default function GeneratePage() {
                 URL.revokeObjectURL(result.value.blobUrl);
               }
             });
+
             return;
           }
 
@@ -136,6 +214,7 @@ export default function GeneratePage() {
         }
       } catch (error) {
         console.error("Unable to restore Create workspace:", error);
+        toast.error("Unable to load your saved workspace.");
       } finally {
         if (!cancelled) {
           setWorkspaceReady(true);
@@ -143,16 +222,17 @@ export default function GeneratePage() {
       }
     };
 
+    setWorkspaceReady(false);
     restoreWorkspace();
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [newCreationToken]);
 
-  // Automatically save form values and generated image references.
+  // Automatically save the current user's workspace.
   useEffect(() => {
-    if (!workspaceReady) return;
+    if (!workspaceReady || !userId) return;
 
     const workspace: SavedWorkspace = {
       prompt,
@@ -173,12 +253,16 @@ export default function GeneratePage() {
     };
 
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(workspace));
+      localStorage.setItem(
+        `${STORAGE_KEY}_user_${userId}`,
+        JSON.stringify(workspace)
+      );
     } catch (error) {
       console.error("Unable to save Create workspace:", error);
     }
   }, [
     workspaceReady,
+    userId,
     prompt,
     negativePrompt,
     style,
@@ -189,7 +273,7 @@ export default function GeneratePage() {
     generatedImages,
   ]);
 
-  // Release temporary browser image URLs when the page is closed or images change.
+  // Release temporary image URLs when previews change or the page unmounts.
   useEffect(() => {
     return () => {
       generatedImages.forEach((image) => {
@@ -197,6 +281,46 @@ export default function GeneratePage() {
       });
     };
   }, [generatedImages]);
+
+  // Reset only the current workspace, not the saved gallery images.
+  const handleReset = () => {
+    if (loading) {
+      toast.error("Please wait until generation finishes.");
+      return;
+    }
+
+    const hasContent =
+      prompt.trim() !== "" ||
+      negativePrompt.trim() !== "" ||
+      style !== "realistic" ||
+      ratio !== "1:1" ||
+      quality !== "standard" ||
+      batch !== 1 ||
+      showAdvanced ||
+      generatedImages.length > 0;
+
+    if (!hasContent) {
+      toast("Your workspace is already empty.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      "Are you sure you want to reset?"
+    );
+
+    if (!confirmed) return;
+
+    setPrompt("");
+    setNegativePrompt("");
+    setStyle("realistic");
+    setRatio("1:1");
+    setQuality("standard");
+    setBatch(1);
+    setShowAdvanced(false);
+    setGeneratedImages([]);
+
+    toast.success("Creation workspace reset.");
+  };
 
   const handleGenerate = async () => {
     if (!prompt.trim()) {
@@ -315,9 +439,21 @@ export default function GeneratePage() {
         {/* Generation settings */}
         <section className="glass-panel space-y-7 p-6 md:p-8">
           <div>
-            <label className="mb-3 block text-sm font-semibold text-white">
-              Your creative prompt
-            </label>
+            <div className="mb-3 flex items-center justify-between">
+              <label className="text-sm font-semibold text-white">
+                Your creative prompt
+              </label>
+
+              <button
+                type="button"
+                onClick={handleReset}
+                disabled={loading}
+                className="flex items-center gap-1.5 text-xs font-medium text-slate-400 transition hover:text-cyan-300 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <RefreshCw size={13} />
+                Reset
+              </button>
+            </div>
 
             <textarea
               value={prompt}
@@ -618,3 +754,18 @@ export default function GeneratePage() {
     </div>
   );
 }
+
+export default function GeneratePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center text-slate-400">
+          Loading your creative workspace...
+        </div>
+      }
+    >
+      <GeneratePageContent />
+    </Suspense>
+  );
+}
+

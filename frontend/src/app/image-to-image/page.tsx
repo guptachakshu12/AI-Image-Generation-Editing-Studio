@@ -13,7 +13,12 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import toast from "react-hot-toast";
-import { imageEditingAPI, galleryAPI, getAuthToken } from "@/lib/api";
+import {
+  imageEditingAPI,
+  galleryAPI,
+  getAuthToken,
+  getAuthUserId,
+} from "@/lib/api";
 import {
   saveToolDraft,
   loadToolDraft,
@@ -44,16 +49,23 @@ export default function ImageToImagePage() {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<EditedImage | null>(null);
   const [restoring, setRestoring] = useState(true);
+  const [userId, setUserId] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Restore settings, uploaded image and previous result.
+  // Restore only the currently logged-in user's workspace.
   useEffect(() => {
     let cancelled = false;
 
     async function restorePage() {
       try {
-        const draft = await loadToolDraft(DRAFT_KEY);
+        const currentUserId = getAuthUserId();
+
+        if (!currentUserId) return;
+
+        setUserId(currentUserId);
+
+        const draft = await loadToolDraft(currentUserId, DRAFT_KEY);
 
         if (!draft || cancelled) return;
 
@@ -118,14 +130,14 @@ export default function ImageToImagePage() {
     };
   }, []);
 
-  // Save settings, uploaded file and result reference.
+  // Save the workspace under the currently logged-in user's ID.
   useEffect(() => {
-    if (restoring) return;
+    if (restoring || !userId) return;
 
     const savedState: SavedPageState = {
       prompt,
       strength,
-      result: result
+      result:result
         ? {
             id: result.id,
             url: result.url,
@@ -136,11 +148,15 @@ export default function ImageToImagePage() {
         : null,
     };
 
-    saveToolDraft(DRAFT_KEY, savedState as unknown as Record<string, unknown>, file)
-      .catch((error) => {
-        console.error("Could not save Image to Image workspace:", error);
-      });
-  }, [prompt, strength, file, result, restoring]);
+    saveToolDraft(
+      userId,
+      DRAFT_KEY,
+      savedState as unknown as Record<string, unknown>,
+      file
+    ).catch((error) => {
+      console.error("Could not save Image to Image workspace:", error);
+    });
+  }, [prompt, strength, file, result, restoring, userId]);
 
   // Clean up temporary image URLs.
   useEffect(() => {

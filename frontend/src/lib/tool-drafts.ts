@@ -1,4 +1,3 @@
-
 const DB_NAME = "imageverse-tool-drafts";
 const STORE_NAME = "drafts";
 const DB_VERSION = 1;
@@ -12,6 +11,15 @@ export interface ToolDraft {
     lastModified: number;
   } | null;
   updatedAt: number;
+}
+
+// Generate a unique storage key for each authenticated user.
+function getUserDraftKey(userId: string, key: string): string {
+  if (!userId || !key) {
+    throw new Error("User ID and draft key are required.");
+  }
+
+  return `user:${userId}:${key}`;
 }
 
 function openDraftDatabase(): Promise<IDBDatabase> {
@@ -29,11 +37,14 @@ function openDraftDatabase(): Promise<IDBDatabase> {
     };
 
     request.onsuccess = () => resolve(request.result);
+
     request.onerror = () => reject(request.error);
   });
 }
 
+// Save a draft separately for the authenticated user.
 export async function saveToolDraft(
+  userId: string,
   key: string,
   data: Record<string, unknown>,
   file?: File | null
@@ -41,7 +52,7 @@ export async function saveToolDraft(
   const database = await openDraftDatabase();
 
   const record = {
-    key,
+    key: getUserDraftKey(userId, key),
     data,
     file: file
       ? {
@@ -77,14 +88,19 @@ export async function saveToolDraft(
   });
 }
 
+// Load only the draft belonging to the authenticated user.
 export async function loadToolDraft(
+  userId: string,
   key: string
 ): Promise<ToolDraft | null> {
   const database = await openDraftDatabase();
 
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, "readonly");
-    const request = transaction.objectStore(STORE_NAME).get(key);
+
+    const request = transaction
+      .objectStore(STORE_NAME)
+      .get(getUserDraftKey(userId, key));
 
     request.onsuccess = () => {
       const record = request.result as
@@ -112,13 +128,19 @@ export async function loadToolDraft(
   });
 }
 
-export async function clearToolDraft(key: string): Promise<void> {
+// Delete only the specified user's draft.
+export async function clearToolDraft(
+  userId: string,
+  key: string
+): Promise<void> {
   const database = await openDraftDatabase();
 
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, "readwrite");
 
-    transaction.objectStore(STORE_NAME).delete(key);
+    transaction
+      .objectStore(STORE_NAME)
+      .delete(getUserDraftKey(userId, key));
 
     transaction.oncomplete = () => {
       database.close();
