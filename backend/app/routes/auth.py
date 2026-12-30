@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+
+from fastapi import APIRouter, Depends, HTTPException
 from google.auth.transport import requests
 from google.oauth2 import id_token
 from sqlalchemy import select
@@ -119,18 +120,25 @@ async def google_login(
             detail="Google authentication is not configured"
         )
 
+    # Verify Google ID token
     try:
         google_user = id_token.verify_oauth2_token(
             request.id_token,
             requests.Request(),
             settings.GOOGLE_CLIENT_ID
         )
-    except ValueError:
+
+    except ValueError as exc:
+        print(
+            f"Google token verification failed: {exc}"
+        )
+
         raise HTTPException(
             status_code=401,
             detail="Invalid Google ID token"
         )
 
+    # Verify Google email
     if not google_user.get("email_verified"):
         raise HTTPException(
             status_code=401,
@@ -146,29 +154,51 @@ async def google_login(
             detail="Google account information is incomplete"
         )
 
+    # Check whether this Google account already exists
     result = await db.execute(
-        select(User).where(User.google_sub == google_sub)
+        select(User).where(
+            User.google_sub == google_sub
+        )
     )
+
     user = result.scalar_one_or_none()
 
     if user is None:
+
+        # Check whether the email already exists
         result = await db.execute(
-            select(User).where(User.email == email)
+            select(User).where(
+                User.email == email
+            )
         )
+
         user = result.scalar_one_or_none()
 
         if user is None:
+            # Create a new Google user
             user = User(
-                name=google_user.get("name", "Google User"),
+                name=google_user.get(
+                    "name",
+                    "Google User"
+                ),
                 email=email,
                 google_sub=google_sub
             )
+
             db.add(user)
+
         else:
-            if user.google_sub and user.google_sub != google_sub:
+            # Link Google account to existing email
+            if (
+                user.google_sub
+                and user.google_sub != google_sub
+            ):
                 raise HTTPException(
                     status_code=409,
-                    detail="This email is linked to another Google account"
+                    detail=(
+                        "This email is linked to "
+                        "another Google account"
+                    )
                 )
 
             user.google_sub = google_sub
@@ -176,15 +206,19 @@ async def google_login(
         await db.commit()
         await db.refresh(user)
 
+    # Check account status
     if not user.is_active:
         raise HTTPException(
             status_code=403,
             detail="Account is inactive"
         )
 
+    # Generate application JWT
+    token = create_access_token(user.id)
+
     return {
         "success": True,
-        "access_token": create_access_token(user.id),
+        "access_token": token,
         "token_type": "bearer",
         "user": {
             "id": user.id,

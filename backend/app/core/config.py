@@ -7,10 +7,20 @@ class Settings(BaseSettings):
     APP_VERSION: str = "1.0.0"
     API_PREFIX: str = "/api"
 
+    # Database
+    # Local development uses SQLite.
+    # Render will override this with PostgreSQL through environment variables.
     DATABASE_URL: str = "sqlite+aiosqlite:///./studio.db"
 
+    # File storage
     UPLOAD_DIR: str = "uploads"
     GENERATED_DIR: str = "generated"
+
+    # CORS
+    CORS_ORIGINS: str = (
+        "http://localhost:3000,"
+        "http://127.0.0.1:3000"
+    )
 
     # Cloudflare Workers AI
     CLOUDFLARE_ACCOUNT_ID: str = ""

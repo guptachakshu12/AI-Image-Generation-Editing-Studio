@@ -1,3 +1,4 @@
+
 from sqlalchemy import inspect
 
 from app.database.base import Base
@@ -16,7 +17,12 @@ def migrate_user_columns(connection):
         "generation_history"
     ]
 
+    existing_tables = inspector.get_table_names()
+
     for table in tables:
+        if table not in existing_tables:
+            continue
+
         existing_columns = {
             column["name"]
             for column in inspector.get_columns(table)
@@ -28,15 +34,15 @@ def migrate_user_columns(connection):
                 'ADD COLUMN user_id INTEGER REFERENCES users(id)'
             )
 
-            connection.exec_driver_sql(
-                f'CREATE INDEX IF NOT EXISTS '
-                f'ix_{table}_user_id ON "{table}" (user_id)'
-            )
+        connection.exec_driver_sql(
+            f'CREATE INDEX IF NOT EXISTS '
+            f'ix_{table}_user_id ON "{table}" (user_id)'
+        )
+
 
 async def init_db():
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
-
         await connection.run_sync(migrate_user_columns)
 
     print("Database tables created and migrated successfully!")
@@ -45,4 +51,3 @@ async def init_db():
 async def close_db():
     await engine.dispose()
     print("Database connection closed.")
-

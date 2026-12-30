@@ -19,8 +19,6 @@ from app.routes.generation_history import router as generation_history_router
 from app.routes.auth import router as auth_router
 
 
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Path(settings.UPLOAD_DIR).mkdir(parents=True, exist_ok=True)
@@ -44,17 +42,24 @@ app = FastAPI(
     lifespan=lifespan
 )
 
+
+# Configurable CORS for local development and Render deployment
+cors_origins = [
+    origin.strip()
+    for origin in settings.CORS_ORIGINS.split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-    ],
+    allow_origins=cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+
+# Register API routes
 app.include_router(generation_router)
 app.include_router(gallery_router)
 app.include_router(collections_router)
@@ -64,6 +69,7 @@ app.include_router(background_removal_router)
 app.include_router(prompt_enhancer_router)
 app.include_router(generation_history_router)
 app.include_router(auth_router)
+
 
 @app.get("/")
 async def root():
