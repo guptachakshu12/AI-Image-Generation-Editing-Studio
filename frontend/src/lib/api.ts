@@ -1,4 +1,3 @@
-
 import axios from "axios";
 
 const API_URL =
@@ -9,8 +8,15 @@ export const api = axios.create({
   headers: {},
 });
 
-// Authentication token management
+
 const TOKEN_KEY = "studio_access_token";
+const USER_KEY = "studio_authenticated_user";
+
+export interface AuthUser {
+  id: number;
+  name: string;
+  email: string;
+}
 
 export function setAuthToken(token: string) {
   if (typeof window !== "undefined") {
@@ -22,12 +28,51 @@ export function getAuthToken() {
   if (typeof window !== "undefined") {
     return localStorage.getItem(TOKEN_KEY);
   }
+
   return null;
 }
 
+// Store authenticated user information.
+export function setAuthUser(user: AuthUser) {
+  if (typeof window !== "undefined") {
+    localStorage.setItem(USER_KEY, JSON.stringify(user));
+  }
+}
+
+// Retrieve the current user's ID for account-specific draft storage.
+export function getAuthUserId(): string | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+
+  const storedUser = localStorage.getItem(USER_KEY);
+
+  if (!storedUser) {
+    return null;
+  }
+
+  try {
+    const user = JSON.parse(storedUser) as AuthUser;
+
+    if (
+      typeof user.id !== "number" ||
+      !Number.isSafeInteger(user.id) ||
+      user.id <= 0
+    ) {
+      return null;
+    }
+
+    return String(user.id);
+  } catch {
+    return null;
+  }
+}
+
+// Clear session information without deleting saved drafts.
 export function clearAuthToken() {
   if (typeof window !== "undefined") {
     localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
   }
 }
 
@@ -47,11 +92,7 @@ export interface AuthResponse {
   success: boolean;
   access_token: string;
   token_type: string;
-  user: {
-    id: number;
-    name: string;
-    email: string;
-  };
+  user: AuthUser;
 }
 
 export const authAPI = {
@@ -67,12 +108,16 @@ export const authAPI = {
   googleLogin: (id_token: string) =>
     api.post<AuthResponse>("/auth/google", { id_token }),
 
-  getMe: () => api.get("/auth/me"),
+  getMe: () =>
+    api.get<{ success: boolean; user: AuthUser }>("/auth/me"),
 
   logout: () => clearAuthToken(),
 };
 
+// ==========================================
 // Image generation
+// ==========================================
+
 export interface GenerationRequest {
   prompt: string;
   negative_prompt?: string;
@@ -88,7 +133,10 @@ export const generationAPI = {
     api.post("/api/generate", data),
 };
 
+// ==========================================
 // Generation history
+// ==========================================
+
 export interface HistoryImage {
   id: number;
   filename: string;
@@ -139,7 +187,10 @@ export const historyAPI = {
     api.get<GenerationHistoryDetailResponse>(`/api/history/${id}`),
 };
 
+// ==========================================
 // Gallery
+// ==========================================
+
 export interface GalleryImage {
   id: number;
   filename: string;
@@ -187,7 +238,10 @@ export const galleryAPI = {
   },
 };
 
+// ==========================================
 // Collections
+// ==========================================
+
 export interface Collection {
   id: number;
   name: string;
@@ -230,22 +284,18 @@ export interface CollectionResponse {
 }
 
 export const collectionsAPI = {
-  // Fetch all collections
   getCollections: () =>
     api.get<CollectionsResponse>("/api/collections/"),
 
-  // Fetch one collection with all its images
   getCollection: (id: number) =>
     api.get<CollectionDetailsResponse>(`/api/collections/${id}`),
 
-  // Create a new collection
   createCollection: (data: {
     name: string;
     description?: string;
   }) =>
     api.post<CollectionResponse>("/api/collections/", data),
 
-  // Update collection details
   updateCollection: (
     id: number,
     data: {
@@ -255,24 +305,24 @@ export const collectionsAPI = {
   ) =>
     api.put<CollectionResponse>(`/api/collections/${id}`, data),
 
-  // Delete a collection
   deleteCollection: (id: number) =>
     api.delete(`/api/collections/${id}`),
 
-  // Add an image to a collection
   addImage: (collectionId: number, imageId: number) =>
     api.post(
       `/api/collections/${collectionId}/images/${imageId}`
     ),
 
-  // Remove an image from a collection
   removeImage: (collectionId: number, imageId: number) =>
     api.delete(
       `/api/collections/${collectionId}/images/${imageId}`
     ),
 };
 
+// ==========================================
 // Image-to-image editing
+// ==========================================
+
 export const imageEditingAPI = {
   editImage: (data: {
     file: File;
@@ -289,7 +339,10 @@ export const imageEditingAPI = {
   },
 };
 
-// Convert FastAPI and Axios errors into readable messages.
+// ==========================================
+// API error handling
+// ==========================================
+
 export function getApiErrorMessage(
   error: any,
   fallback = "Something went wrong. Please try again."
@@ -317,7 +370,10 @@ export function getApiErrorMessage(
   );
 }
 
+// ==========================================
 // Background removal
+// ==========================================
+
 export const backgroundRemovalAPI = {
   removeBackground: (file: File) => {
     const formData = new FormData();
@@ -328,7 +384,10 @@ export const backgroundRemovalAPI = {
   },
 };
 
+// ==========================================
 // Inpainting
+// ==========================================
+
 export const inpaintingAPI = {
   inpaint: (data: {
     image: File;

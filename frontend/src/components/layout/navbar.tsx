@@ -21,26 +21,10 @@ import {
 import { clearAuthToken } from "@/lib/api";
 
 const aiTools = [
-  {
-    label: "Image to Image",
-    href: "/image-to-image",
-    icon: RefreshCw,
-  },
-  {
-    label: "Background Removal",
-    href: "/background-removal",
-    icon: Scissors,
-  },
-  {
-    label: "Inpainting",
-    href: "/inpainting",
-    icon: Brush,
-  },
-  {
-    label: "Prompt Enhancer",
-    href: "/prompt-enhancer",
-    icon: WandSparkles,
-  },
+  { label: "Image to Image", href: "/image-to-image", icon: RefreshCw },
+  { label: "Background Removal", href: "/background-removal", icon: Scissors },
+  { label: "Inpainting", href: "/inpainting", icon: Brush },
+  { label: "Prompt Enhancer", href: "/prompt-enhancer", icon: WandSparkles },
 ];
 
 const libraryLinks = [
@@ -63,9 +47,7 @@ function Dropdown({
   }[];
   pathname: string;
 }) {
-  const active = items.some(
-    (item) => pathname.startsWith(item.href)
-  );
+  const active = items.some((item) => pathname.startsWith(item.href));
 
   return (
     <details className="group relative shrink-0">
@@ -93,9 +75,7 @@ function Dropdown({
               key={item.label}
               href={item.href}
               onClick={(event) => {
-                event.currentTarget
-                  .closest("details")
-                  ?.removeAttribute("open");
+                event.currentTarget.closest("details")?.removeAttribute("open");
               }}
               className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm transition ${
                 pathname === item.href
@@ -122,6 +102,10 @@ export default function Navbar() {
     router.push("/login");
   };
 
+  const handleNewCreation = () => {
+    router.push(`/generate?new=${Date.now()}`);
+  };
+
   const overviewActive = pathname === "/dashboard";
   const createActive = pathname === "/generate";
   const historyActive = pathname === "/history";
@@ -129,8 +113,6 @@ export default function Navbar() {
   return (
     <header className="relative z-50 px-4 pt-4">
       <nav className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-400/20 bg-[#081525]/85 px-4 py-3 shadow-[0_8px_35px_rgba(0,120,255,0.10)] backdrop-blur-xl sm:px-6">
-
-        {/* Brand */}
         <Link
           href="/dashboard"
           className="flex shrink-0 items-center gap-3"
@@ -149,10 +131,7 @@ export default function Navbar() {
           </div>
         </Link>
 
-        {/* Navigation */}
         <div className="flex flex-1 flex-wrap items-center justify-center gap-1">
-
-          {/* Overview */}
           <Link
             href="/dashboard"
             className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-2.5 text-sm transition ${
@@ -165,7 +144,6 @@ export default function Navbar() {
             Overview
           </Link>
 
-          {/* Create */}
           <Link
             href="/generate"
             className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-2.5 text-sm transition ${
@@ -178,7 +156,6 @@ export default function Navbar() {
             Create
           </Link>
 
-          {/* AI Tools */}
           <Dropdown
             label="AI Tools"
             icon={RefreshCw}
@@ -186,7 +163,6 @@ export default function Navbar() {
             pathname={pathname}
           />
 
-          {/* My Library */}
           <Dropdown
             label="My Library"
             icon={Layers}
@@ -194,7 +170,6 @@ export default function Navbar() {
             pathname={pathname}
           />
 
-          {/* History */}
           <Link
             href="/history"
             className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-2.5 text-sm transition ${
@@ -208,20 +183,17 @@ export default function Navbar() {
           </Link>
         </div>
 
-        {/* Right Actions */}
         <div className="flex shrink-0 items-center gap-2">
-
-          {/* New Creation */}
-          <Link
-            href="/generate"
+          <button
+            type="button"
+            onClick={handleNewCreation}
             className="glow-button flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold"
           >
             <Plus size={17} />
             <span className="hidden sm:inline">New Creation</span>
             <span className="sm:hidden">New</span>
-          </Link>
+          </button>
 
-          {/* Direct Logout */}
           <button
             type="button"
             onClick={handleLogout}

@@ -3,9 +3,21 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Sparkles, Eye, EyeOff, LoaderCircle, LogIn } from "lucide-react";
+import {
+  Sparkles,
+  Eye,
+  EyeOff,
+  LoaderCircle,
+  LogIn,
+} from "lucide-react";
+import { GoogleLogin } from "@react-oauth/google";
 import toast from "react-hot-toast";
-import { authAPI, setAuthToken } from "@/lib/api";
+
+import {
+  authAPI,
+  setAuthToken,
+  setAuthUser,
+} from "@/lib/api";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -16,6 +28,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -45,8 +58,13 @@ export default function LoginPage() {
           });
 
       setAuthToken(response.data.access_token);
+      setAuthUser(response.data.user);
 
-      toast.success(isRegister ? "Account created successfully!" : "Welcome back!");
+      toast.success(
+        isRegister
+          ? "Account created successfully!"
+          : "Welcome back!"
+      );
 
       router.push("/dashboard");
     } catch (error: unknown) {
@@ -65,6 +83,46 @@ export default function LoginPage() {
       );
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleGoogleSuccess = async (credentialResponse: {
+    credential?: string;
+  }) => {
+    if (!credentialResponse.credential) {
+      toast.error("Google did not return an authentication token.");
+      return;
+    }
+
+    setGoogleLoading(true);
+
+    try {
+      const response = await authAPI.googleLogin(
+        credentialResponse.credential
+      );
+
+      setAuthToken(response.data.access_token);
+      setAuthUser(response.data.user);
+
+      toast.success("Google sign-in successful!");
+
+      router.push("/dashboard");
+    } catch (error: unknown) {
+      const err = error as {
+        response?: {
+          data?: { detail?: string; message?: string };
+        };
+        message?: string;
+      };
+
+      toast.error(
+        err.response?.data?.detail ||
+          err.response?.data?.message ||
+          err.message ||
+          "Google sign-in failed."
+      );
+    } finally {
+      setGoogleLoading(false);
     }
   };
 
@@ -91,6 +149,7 @@ export default function LoginPage() {
           <h2 className="text-xl font-semibold text-white">
             {isRegister ? "Create your account" : "Welcome back"}
           </h2>
+
           <p className="mt-2 text-sm text-slate-400">
             {isRegister
               ? "Join the studio and start creating."
@@ -104,6 +163,7 @@ export default function LoginPage() {
               <label className="mb-2 block text-sm text-slate-300">
                 Full name
               </label>
+
               <input
                 type="text"
                 value={name}
@@ -119,6 +179,7 @@ export default function LoginPage() {
             <label className="mb-2 block text-sm text-slate-300">
               Email address
             </label>
+
             <input
               type="email"
               value={email}
@@ -156,7 +217,7 @@ export default function LoginPage() {
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || googleLoading}
             className="glow-button flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3.5 text-sm font-bold disabled:opacity-50"
           >
             {loading ? (
@@ -164,6 +225,7 @@ export default function LoginPage() {
             ) : (
               <LogIn size={18} />
             )}
+
             {loading
               ? "Please wait..."
               : isRegister
@@ -172,8 +234,45 @@ export default function LoginPage() {
           </button>
         </form>
 
+        {!isRegister && (
+          <>
+            <div className="my-6 flex items-center gap-3">
+              <div className="h-px flex-1 bg-white/10" />
+
+              <span className="text-xs text-slate-500">
+                OR CONTINUE WITH
+              </span>
+
+              <div className="h-px flex-1 bg-white/10" />
+            </div>
+
+            <div className="flex justify-center">
+              {googleLoading ? (
+                <div className="flex items-center gap-2 py-2 text-sm text-slate-300">
+                  <LoaderCircle size={18} className="animate-spin" />
+                  Signing in with Google...
+                </div>
+              ) : (
+                <GoogleLogin
+                  onSuccess={handleGoogleSuccess}
+                  onError={() => {
+                    toast.error("Google sign-in was unsuccessful.");
+                  }}
+                  useOneTap={false}
+                  theme="outline"
+                  size="large"
+                  shape="rectangular"
+                  text="continue_with"
+                  width="320"
+                />
+              )}
+            </div>
+          </>
+        )}
+
         <div className="mt-7 text-center text-sm text-slate-400">
           {isRegister ? "Already have an account?" : "New to ImageVerse?"}{" "}
+
           <button
             type="button"
             onClick={() => setIsRegister(!isRegister)}
