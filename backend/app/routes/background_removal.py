@@ -57,10 +57,10 @@ async def remove_background(
             file_path=result["file_path"],
             prompt="Background removal",
             provider="rembg",
-            model="BRIA RMBG 2.0",
+            model=result["model"],
             generation_type="background-removal",
-            width=width,
-            height=height,
+            width=result["width"],
+            height=result["height"],
             user_id=current_user.id,
             generation_parameters={
                 "output_format": "PNG",

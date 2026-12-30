@@ -19,6 +19,7 @@ import {
   backgroundRemovalAPI,
   galleryAPI,
   getAuthToken,
+  getAuthUserId,
   getApiErrorMessage,
 } from "@/lib/api";
 
@@ -51,14 +52,27 @@ export default function BackgroundRemovalPage() {
   const [result, setResult] = useState<ProcessedImage | null>(null);
   const [loading, setLoading] = useState(false);
   const [restoring, setRestoring] = useState(true);
+  const [userId, setUserId] = useState<string | null>(null);
 
-  // Restore the uploaded image and previously processed result.
+  // Restore only the currently authenticated user's workspace.
   useEffect(() => {
     let cancelled = false;
 
     async function restoreWorkspace() {
+      const currentUserId = getAuthUserId();
+
+      if (!currentUserId) {
+        setRestoring(false);
+        return;
+      }
+
+      setUserId(currentUserId);
+
       try {
-        const draft = await loadToolDraft(DRAFT_KEY);
+        const draft = await loadToolDraft(
+          currentUserId,
+          DRAFT_KEY
+        );
 
         if (!draft || cancelled) return;
 
@@ -76,7 +90,9 @@ export default function BackgroundRemovalPage() {
 
           if (!cancelled) {
             setFile(restoredFile);
-            setOriginalPreview(URL.createObjectURL(restoredFile));
+            setOriginalPreview(
+              URL.createObjectURL(restoredFile)
+            );
           }
         }
 
@@ -98,7 +114,9 @@ export default function BackgroundRemovalPage() {
               "Could not restore background removal result:",
               error
             );
-            toast.error("Could not restore the previous result.");
+            toast.error(
+              "Could not restore the previous result."
+            );
           }
         }
       } catch (error) {
@@ -106,7 +124,9 @@ export default function BackgroundRemovalPage() {
           "Could not restore background removal workspace:",
           error
         );
-        toast.error("Unable to restore your saved workspace.");
+        toast.error(
+          "Unable to restore your saved workspace."
+        );
       } finally {
         if (!cancelled) {
           setRestoring(false);
@@ -121,15 +141,16 @@ export default function BackgroundRemovalPage() {
     };
   }, []);
 
-  // Save the uploaded file and generated result reference.
+  // Automatically save the workspace under the current user's ID.
   useEffect(() => {
-    if (restoring) return;
+    if (restoring || !userId) return;
 
     const savedState: SavedBackgroundState = {
       result,
     };
 
     saveToolDraft(
+      userId,
       DRAFT_KEY,
       savedState as unknown as Record<string, unknown>,
       file
@@ -139,7 +160,7 @@ export default function BackgroundRemovalPage() {
         error
       );
     });
-  }, [file, result, restoring]);
+  }, [file, result, restoring, userId]);
 
   // Release temporary preview URLs when they are replaced or the page closes.
   useEffect(() => {
@@ -157,7 +178,11 @@ export default function BackgroundRemovalPage() {
   const handleFileChange = (selectedFile?: File) => {
     if (!selectedFile) return;
 
-    const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+    ];
 
     if (!allowedTypes.includes(selectedFile.type)) {
       toast.error("Please upload a JPG, PNG or WebP image.");
