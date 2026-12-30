@@ -52,3 +52,4 @@ google-auth
 python-jose[cryptography]
 passlib[bcrypt]
 google-genai
+email-validator
