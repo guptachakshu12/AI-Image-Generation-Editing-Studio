@@ -4,7 +4,7 @@ from io import BytesIO
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from PIL import Image as PILImage, UnidentifiedImageError
+from PIL import Image as PILImage, ImageOps, UnidentifiedImageError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -50,6 +50,7 @@ async def inpaint_image(
     try:
         with PILImage.open(BytesIO(image_bytes)) as source:
             source.load()
+            source = ImageOps.exif_transpose(source)
             original = source.convert("RGB")
 
         with PILImage.open(BytesIO(mask_bytes)) as source_mask:

@@ -28,6 +28,7 @@ import {
   galleryAPI,
   getApiErrorMessage,
 } from "@/lib/api";
+import { copyTextToClipboard } from "@/lib/copy";
 
 import type { GenerationHistoryItem } from "@/lib/api";
 
@@ -180,10 +181,11 @@ export default function HistoryPage() {
   };
 
   const copyPrompt = async (prompt: string) => {
-    try {
-      await navigator.clipboard.writeText(prompt);
+    const copied = await copyTextToClipboard(prompt);
+
+    if (copied) {
       toast.success("Prompt copied.");
-    } catch {
+    } else {
       toast.error("Unable to copy prompt.");
     }
   };

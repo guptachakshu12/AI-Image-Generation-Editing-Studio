@@ -1,5 +1,6 @@
 import base64
 import uuid
+from io import BytesIO
 from pathlib import Path
 
 import httpx
@@ -103,13 +104,22 @@ class CloudflareImageEditService:
         output_dir = Path(settings.GENERATED_DIR)
         output_dir.mkdir(parents=True, exist_ok=True)
 
-        filename = f"{uuid.uuid4()}.jpg"
+        with PILImage.open(BytesIO(image_bytes)) as output_image:
+            output_image = output_image.convert("RGB")
+            width, height = output_image.size
+
+            output_buffer = BytesIO()
+            output_image.save(
+                output_buffer,
+                format="PNG",
+                optimize=True
+            )
+            processed_bytes = output_buffer.getvalue()
+
+        filename = f"{uuid.uuid4()}.png"
         output_path = output_dir / filename
 
-        output_path.write_bytes(image_bytes)
-
-        with PILImage.open(output_path) as output_image:
-            width, height = output_image.size
+        output_path.write_bytes(processed_bytes)
 
         print("[Cloudflare] Edited image saved:", filename)
 

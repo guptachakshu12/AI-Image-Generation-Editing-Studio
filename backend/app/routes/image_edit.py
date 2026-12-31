@@ -12,7 +12,7 @@ from fastapi import (
     Form
 )
 from sqlalchemy.ext.asyncio import AsyncSession
-from PIL import Image as PILImage
+from PIL import Image as PILImage, ImageOps
 
 from app.database.session import get_db
 from app.core.config import settings
@@ -51,6 +51,7 @@ async def edit_image(
 
     try:
         with PILImage.open(io.BytesIO(content)) as image:
+            image = ImageOps.exif_transpose(image)
             image = image.convert("RGB")
 
             upload_dir = Path(settings.UPLOAD_DIR)

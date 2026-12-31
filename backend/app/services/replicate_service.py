@@ -5,9 +5,10 @@ from io import BytesIO
 from pathlib import Path
 
 import httpx
-from PIL import Image as PILImage, ImageOps
+from PIL import Image as PILImage
 
 from app.core.config import settings
+from app.services.smart_crop import smart_crop_resize
 
 
 class CloudflareService:
@@ -53,8 +54,27 @@ class CloudflareService:
             f"{settings.CLOUDFLARE_MODEL}"
         )
 
+        # FLUX models accept no negative-prompt parameter, so exclusions
+        # are folded into the prompt text where the model can read them.
+        effective_prompt = prompt
+        excluded = (negative_prompt or "").strip()
+
+        if excluded:
+            suffix = f". Exclude from the image: {excluded}"
+            room = 2048 - len(prompt)
+
+            if len(suffix) > room:
+                suffix = suffix[: max(room, 0)].rstrip()
+
+            effective_prompt = prompt + suffix
+
+        # NOTE: schnell accepts only prompt (+steps). Cloudflare rejects
+        # both negative_prompt and seed as unevaluated properties (400),
+        # so negatives are folded into the prompt text above and seed is
+        # accepted/stored for display per spec but not transmitted.
+        # Revisit both if CLOUDFLARE_MODEL changes.
         payload = {
-            "prompt": prompt,
+            "prompt": effective_prompt,
             "steps": steps
         }
 
@@ -67,6 +87,9 @@ class CloudflareService:
         print("[Cloudflare] Model:", settings.CLOUDFLARE_MODEL)
         print("[Cloudflare] Quality:", quality, f"({steps} steps)")
         print(f"[Cloudflare] Output dimensions: {width}x{height}")
+
+        if excluded:
+            print(f"[Cloudflare] Excluding: {excluded[:200]}")
 
         async with httpx.AsyncClient(timeout=180.0) as client:
 
@@ -118,18 +141,14 @@ class CloudflareService:
                     with PILImage.open(BytesIO(image_bytes)) as source:
                         image = source.convert("RGB")
 
-                    image = ImageOps.fit(
-                        image,
-                        (width, height),
-                        method=PILImage.Resampling.LANCZOS,
-                        centering=(0.5, 0.5)
+                    image, crop_info = smart_crop_resize(
+                        image, width, height
                     )
 
                     output_buffer = BytesIO()
                     image.save(
                         output_buffer,
-                        format="JPEG",
-                        quality=95,
+                        format="PNG",
                         optimize=True
                     )
 
@@ -140,7 +159,7 @@ class CloudflareService:
                         "Could not decode or process the generated image."
                     ) from error
 
-                filename = f"{uuid.uuid4()}.jpg"
+                filename = f"{uuid.uuid4()}.png"
                 file_path = output_dir / filename
                 file_path.write_bytes(processed_bytes)
 
@@ -153,7 +172,8 @@ class CloudflareService:
 
                 print(
                     f"[Cloudflare] Image {index + 1} saved: "
-                    f"{filename} ({image.width}x{image.height})"
+                    f"{filename} ({image.width}x{image.height}), "
+                    f"crop faces={crop_info['faces']} box={crop_info['box']}"
                 )
 
         print(

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { api, getApiErrorMessage } from "@/lib/api";
+import { copyTextToClipboard } from "@/lib/copy";
 
 interface EnhanceResponse {
   original_prompt: string;
@@ -95,13 +96,16 @@ export default function PromptEnhancerPage() {
   const handleCopy = async () => {
     if (!result?.enhanced_prompt) return;
 
-    try {
-      await navigator.clipboard.writeText(result.enhanced_prompt);
+    const copied = await copyTextToClipboard(
+      result.enhanced_prompt
+    );
+
+    if (copied) {
       setCopied(true);
       toast.success("Enhanced prompt copied!");
 
       window.setTimeout(() => setCopied(false), 2000);
-    } catch {
+    } else {
       toast.error("Unable to copy the prompt.");
     }
   };

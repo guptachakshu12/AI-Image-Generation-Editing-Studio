@@ -114,10 +114,11 @@ async def get_image_file(
     if not file_path.is_file():
         raise HTTPException(status_code=404, detail="Image file not found")
 
+    # No media_type: FileResponse infers it from the real file extension,
+    # so JPEG bytes are served as image/jpeg and PNG as image/png.
     return FileResponse(
         path=file_path,
-        filename=image.filename,
-        media_type="image/png"
+        filename=image.filename
     )
 
 

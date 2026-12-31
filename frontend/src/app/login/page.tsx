@@ -30,6 +30,8 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
 
+  const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
@@ -234,7 +236,7 @@ export default function LoginPage() {
           </button>
         </form>
 
-        {!isRegister && (
+        {!isRegister && googleClientId && (
           <>
             <div className="my-6 flex items-center gap-3">
               <div className="h-px flex-1 bg-white/10" />
