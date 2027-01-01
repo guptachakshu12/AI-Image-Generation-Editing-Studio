@@ -56,6 +56,7 @@ interface GeneratedImage {
 interface SavedWorkspace {
   prompt: string;
   negativePrompt: string;
+  seedInput: string;
   style: string;
   ratio: "1:1" | "16:9" | "9:16";
   quality: "standard" | "high";
@@ -74,6 +75,7 @@ interface SavedWorkspace {
 const createEmptyWorkspace = (): SavedWorkspace => ({
   prompt: "",
   negativePrompt: "",
+  seedInput: "",
   style: "realistic",
   ratio: "1:1",
   quality: "standard",
@@ -88,6 +90,8 @@ function GeneratePageContent() {
 
   const [prompt, setPrompt] = useState("");
   const [negativePrompt, setNegativePrompt] = useState("");
+  const [seedInput, setSeedInput] = useState("");
+  const [cachedHit, setCachedHit] = useState(false);
   const [style, setStyle] = useState("realistic");
   const [ratio, setRatio] = useState<"1:1" | "16:9" | "9:16">("1:1");
   const [quality, setQuality] = useState<"standard" | "high">("standard");
@@ -142,6 +146,8 @@ function GeneratePageContent() {
 
           setPrompt(emptyWorkspace.prompt);
           setNegativePrompt(emptyWorkspace.negativePrompt);
+          setSeedInput(emptyWorkspace.seedInput);
+          setCachedHit(false);
           setStyle(emptyWorkspace.style);
           setRatio(emptyWorkspace.ratio);
           setQuality(emptyWorkspace.quality);
@@ -171,6 +177,9 @@ function GeneratePageContent() {
 
         setPrompt(data.prompt || "");
         setNegativePrompt(data.negativePrompt || "");
+        setSeedInput(
+          typeof data.seedInput === "string" ? data.seedInput : ""
+        );
         setStyle(data.style || "realistic");
 
         if (["1:1", "16:9", "9:16"].includes(data.ratio)) {
@@ -237,6 +246,7 @@ function GeneratePageContent() {
     const workspace: SavedWorkspace = {
       prompt,
       negativePrompt,
+      seedInput,
       style,
       ratio,
       quality,
@@ -265,6 +275,7 @@ function GeneratePageContent() {
     userId,
     prompt,
     negativePrompt,
+    seedInput,
     style,
     ratio,
     quality,
@@ -292,6 +303,7 @@ function GeneratePageContent() {
     const hasContent =
       prompt.trim() !== "" ||
       negativePrompt.trim() !== "" ||
+      seedInput.trim() !== "" ||
       style !== "realistic" ||
       ratio !== "1:1" ||
       quality !== "standard" ||
@@ -312,6 +324,8 @@ function GeneratePageContent() {
 
     setPrompt("");
     setNegativePrompt("");
+    setSeedInput("");
+    setCachedHit(false);
     setStyle("realistic");
     setRatio("1:1");
     setQuality("standard");
@@ -334,35 +348,81 @@ function GeneratePageContent() {
     }
 
     setLoading(true);
+    setCachedHit(false);
+
+    const parsedSeed = Number.parseInt(seedInput.trim(), 10);
 
     try {
-      await generationAPI.generate({
+      const generateResponse = await generationAPI.generate({
         prompt: prompt.trim(),
         negative_prompt: negativePrompt.trim() || undefined,
         style,
         aspect_ratio: ratio,
         quality,
         batch_size: batch,
+        seed: Number.isFinite(parsedSeed) ? parsedSeed : undefined,
       });
 
-      toast.success("Generation completed. Loading your images...");
+      const responseData = generateResponse.data as {
+        cached?: boolean;
+        cached_images?: {
+          id: number;
+          url: string;
+          width: number | null;
+          height: number | null;
+          style: string;
+          prompt: string;
+        }[];
+      };
+
+      const cachedImages = responseData.cached
+        ? (responseData.cached_images ?? [])
+        : [];
+
+      if (cachedImages.length > 0) {
+        toast.success("Loaded from saved seed — identical settings.");
+      } else {
+        toast.success("Generation completed. Loading your images...");
+      }
 
       const galleryResponse = await galleryAPI.getImages({
         limit: 20,
         offset: 0,
       });
 
-      const newestImages = [...galleryResponse.data.images]
-        .sort(
-          (a, b) =>
-            new Date(b.created_at).getTime() -
-            new Date(a.created_at).getTime()
-        )
-        .slice(0, batch);
+      const descriptors =
+        cachedImages.length > 0
+          ? cachedImages.map((image) => ({
+              id: image.id,
+              prompt: image.prompt,
+              style: image.style,
+              width: image.width ?? 1024,
+              height: image.height ?? 1024,
+              sourceUrl: image.url,
+            }))
+          : [...galleryResponse.data.images]
+              .sort(
+                (a, b) =>
+                  new Date(b.created_at).getTime() -
+                  new Date(a.created_at).getTime()
+              )
+              .slice(0, batch)
+              .map((image) => ({
+                id: image.id,
+                prompt: image.prompt,
+                style: image.style,
+                width: image.width ?? 1024,
+                height: image.height ?? 1024,
+                sourceUrl: image.url,
+              }));
+
+      if (cachedImages.length > 0) {
+        setCachedHit(true);
+      }
 
       const imageResults = await Promise.allSettled(
-        newestImages.map(async (image) => {
-          const blobUrl = await galleryAPI.getImageBlob(image.url);
+        descriptors.map(async (image) => {
+          const blobUrl = await galleryAPI.getImageBlob(image.sourceUrl);
 
           return {
             id: image.id,
@@ -370,7 +430,7 @@ function GeneratePageContent() {
             style: image.style,
             width: image.width,
             height: image.height,
-            sourceUrl: image.url,
+            sourceUrl: image.sourceUrl,
             blobUrl,
           };
         })
@@ -578,6 +638,25 @@ function GeneratePageContent() {
 
               <div>
                 <label className="mb-2 block text-sm text-white">
+                  Seed
+                </label>
+
+                <input
+                  value={seedInput}
+                  onChange={(e) => setSeedInput(e.target.value)}
+                  placeholder="Random"
+                  inputMode="numeric"
+                  className="w-full rounded-xl border border-white/10 bg-[#071321]/80 p-3 text-sm text-white outline-none placeholder:text-slate-500 focus:border-cyan-400/50"
+                />
+
+                <p className="mt-1 text-xs text-slate-500">
+                  Same seed + identical settings returns the saved image.
+                  Leave empty for a fresh random seed.
+                </p>
+              </div>
+
+              <div>
+                <label className="mb-2 block text-sm text-white">
                   Quality
                 </label>
 
@@ -658,9 +737,17 @@ function GeneratePageContent() {
               Creation Preview
             </h2>
 
-            <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[10px] text-slate-400">
-              {generatedImages.length > 0 ? "GENERATED" : "PREVIEW"}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[10px] text-slate-400">
+                {generatedImages.length > 0 ? "GENERATED" : "PREVIEW"}
+              </span>
+
+              {cachedHit && generatedImages.length > 0 && (
+                <span className="rounded-full border border-cyan-300/30 bg-cyan-400/10 px-3 py-1 text-[10px] text-cyan-200">
+                  SAVED SEED
+                </span>
+              )}
+            </div>
           </div>
 
           {loading ? (

@@ -9,6 +9,22 @@ from PIL import Image as PILImage
 from app.core.config import settings
 
 
+def apply_strength(
+    source: PILImage.Image, edit: PILImage.Image, strength: float
+) -> PILImage.Image:
+    """Blend the AI edit with the user's own photo by strength.
+
+    The edit model ignores strength, so the slider is honored here:
+    0.0 returns the original photo, 1.0 the full edit, anything between
+    a mix. Output keeps the edit's frame; out-of-range values clamp.
+    """
+    alpha = min(max(float(strength), 0.0), 1.0)
+    base = source.convert("RGB").resize(
+        edit.size, PILImage.Resampling.LANCZOS
+    )
+    return PILImage.blend(base, edit.convert("RGB"), alpha)
+
+
 class CloudflareImageEditService:
 
     MODEL = "@cf/black-forest-labs/flux-2-klein-4b"
@@ -33,14 +49,14 @@ class CloudflareImageEditService:
         if not input_path.exists():
             raise FileNotFoundError("Reference image not found.")
 
-        # Prepare the reference image.
+        # Prepare the reference image (kept for the strength blend below).
         with PILImage.open(input_path) as image:
-            image = image.convert("RGB")
-            image.thumbnail((511, 511))
+            source_image = image.convert("RGB")
+            source_image.thumbnail((511, 511))
 
             import io
             buffer = io.BytesIO()
-            image.save(buffer, format="JPEG")
+            source_image.save(buffer, format="JPEG")
             image_bytes = buffer.getvalue()
 
         url = (
@@ -105,7 +121,9 @@ class CloudflareImageEditService:
         output_dir.mkdir(parents=True, exist_ok=True)
 
         with PILImage.open(BytesIO(image_bytes)) as output_image:
-            output_image = output_image.convert("RGB")
+            output_image = apply_strength(
+                source_image, output_image.convert("RGB"), strength
+            )
             width, height = output_image.size
 
             output_buffer = BytesIO()

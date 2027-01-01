@@ -173,7 +173,7 @@ class CloudflareService:
                 print(
                     f"[Cloudflare] Image {index + 1} saved: "
                     f"{filename} ({image.width}x{image.height}), "
-                    f"crop faces={crop_info['faces']} box={crop_info['box']}"
+                    f"fit faces={crop_info['faces']} box={crop_info['box']}"
                 )
 
         print(

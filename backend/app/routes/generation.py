@@ -8,8 +8,18 @@ from app.core.dependencies import get_current_user
 
 from app.database.session import get_db
 from app.models import Image, GenerationHistory, User
-from app.schemas.generation import GenerationRequest, GenerationResponse
+from app.schemas.generation import (
+    CachedSeedImage,
+    GenerationRequest,
+    GenerationResponse,
+)
 from app.services.replicate_service import cloudflare_service
+from app.services.seed_cache import (
+    find_cached_image,
+    normalize_negative,
+    normalize_prompt,
+    resolve_seed,
+)
 from app.core.config import settings
 
 
@@ -57,24 +67,102 @@ async def generate_image(
 
     width, height = ASPECT_RATIOS[request.aspect_ratio]
 
+    prompt = normalize_prompt(request.prompt)
+
+    if not prompt:
+        raise HTTPException(
+            status_code=400,
+            detail="Prompt must contain 1 to 2048 characters."
+        )
+
+    negative_prompt = normalize_negative(request.negative_prompt)
+    seed = resolve_seed(request.seed)
+
+    # Seed reuse is per single image: a repeat returns the saved picture
+    # instead of generating again. Batches always generate fresh.
+    if request.batch_size == 1:
+        cached = await find_cached_image(
+            db,
+            user_id=current_user.id,
+            prompt=prompt,
+            negative_prompt=negative_prompt,
+            style=request.style,
+            aspect_ratio=request.aspect_ratio,
+            quality=request.quality,
+            seed=seed,
+            model=settings.CLOUDFLARE_MODEL,
+        )
+
+        if cached is not None:
+            history = GenerationHistory(
+                user_id=current_user.id,
+                prompt=prompt,
+                negative_prompt=negative_prompt,
+                provider="Cloudflare Workers AI",
+                model=settings.CLOUDFLARE_MODEL,
+                generation_type="text-to-image",
+                style=request.style,
+                aspect_ratio=request.aspect_ratio,
+                quality=request.quality,
+                seed=seed,
+                batch_size=1,
+                parameters={
+                    "width": width,
+                    "height": height,
+                    "seed_reused": True,
+                    "reused_image_id": cached.id,
+                },
+                status="completed",
+            )
+
+            db.add(history)
+            await db.commit()
+            await db.refresh(history)
+
+            return GenerationResponse(
+                id=history.id,
+                prompt=history.prompt,
+                negative_prompt=history.negative_prompt,
+                provider=history.provider,
+                model=history.model,
+                style=history.style,
+                aspect_ratio=history.aspect_ratio,
+                quality=history.quality,
+                batch_size=1,
+                seed=seed,
+                status=history.status,
+                created_at=history.created_at,
+                cached=True,
+                cached_images=[
+                    CachedSeedImage(
+                        id=cached.id,
+                        url=f"/api/gallery/{cached.id}/file",
+                        width=cached.width,
+                        height=cached.height,
+                        style=cached.style,
+                        prompt=cached.prompt,
+                    )
+                ],
+            )
+
     style_modifier = STYLE_PRESETS.get(
         request.style,
         STYLE_PRESETS["realistic"]
     )
 
-    enhanced_prompt = f"{request.prompt}, {style_modifier}"
+    enhanced_prompt = f"{prompt}, {style_modifier}"
 
     history = GenerationHistory(
         user_id=current_user.id,
-        prompt=request.prompt,
-        negative_prompt=request.negative_prompt,
+        prompt=prompt,
+        negative_prompt=negative_prompt,
         provider="Cloudflare Workers AI",
         model=settings.CLOUDFLARE_MODEL,
         generation_type="text-to-image",
         style=request.style,
         aspect_ratio=request.aspect_ratio,
         quality=request.quality,
-        seed=request.seed,
+        seed=seed,
         batch_size=request.batch_size,
         parameters={
             "width": width,
@@ -92,11 +180,11 @@ async def generate_image(
     try:
         generated_images = await cloudflare_service.generate_images(
             prompt=enhanced_prompt,
-            negative_prompt=request.negative_prompt,
+            negative_prompt=negative_prompt,
             width=width,
             height=height,
             batch_size=request.batch_size,
-            seed=request.seed,
+            seed=seed,
             quality=request.quality
         )
 
@@ -105,8 +193,8 @@ async def generate_image(
                 user_id=current_user.id,
                 filename=generated_image["filename"],
                 file_path=generated_image["file_path"],
-                prompt=request.prompt,
-                negative_prompt=request.negative_prompt,
+                prompt=prompt,
+                negative_prompt=negative_prompt,
                 provider="Cloudflare Workers AI",
                 model=settings.CLOUDFLARE_MODEL,
                 generation_type="text-to-image",
@@ -115,7 +203,7 @@ async def generate_image(
                 width=generated_image["width"],
                 height=generated_image["height"],
                 quality=request.quality,
-                seed=request.seed,
+                seed=seed,
                 generation_parameters={
                     "batch_size": request.batch_size,
                     "style_modifier": style_modifier,
@@ -144,7 +232,9 @@ async def generate_image(
             batch_size=history.batch_size,
             seed=history.seed,
             status=history.status,
-            created_at=history.created_at
+            created_at=history.created_at,
+            cached=False,
+            cached_images=None,
         )
 
     except Exception as error:

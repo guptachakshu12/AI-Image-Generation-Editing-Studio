@@ -35,6 +35,18 @@ class GenerationResponse(BaseModel):
 
     created_at: datetime
 
+    cached: bool = False
+    cached_images: list["CachedSeedImage"] | None = None
+
+
+class CachedSeedImage(BaseModel):
+    id: int
+    url: str
+    width: int | None
+    height: int | None
+    style: str
+    prompt: str
+
 
 class GenerationStatusResponse(BaseModel):
     id: int
